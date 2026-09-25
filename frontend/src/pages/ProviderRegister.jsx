@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import PasswordValidator, { isPasswordValid } from "../components/PasswordValidator";
+import { API_BASE_URL } from "../config";
 import "../App.css";
+import Icon from "../components/ui/Icon";
 
 function ProviderRegister() {
   const navigate = useNavigate();
@@ -20,6 +22,9 @@ function ProviderRegister() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
+  // Inter-city jobs opt-in (can be changed later in Service Areas)
+  const [acceptsIntercity, setAcceptsIntercity] = useState(false);
+  const [travelFee, setTravelFee] = useState("");
 
   const handleChange = (e) => {
     const { id, value } = e.target;
@@ -84,6 +89,11 @@ function ProviderRegister() {
       return;
     }
 
+    if (acceptsIntercity && travelFee !== "" && (Number.isNaN(Number(travelFee)) || Number(travelFee) < 0)) {
+      setError("Travel fee must be zero or a positive amount.");
+      return;
+    }
+
     if (!idType || !idNumber.trim()) {
       setError("Please select an ID type and enter your ID number.");
       return;
@@ -92,7 +102,7 @@ function ProviderRegister() {
     setLoading(true);
 
     try {
-      const response = await fetch("http://localhost:5000/api/auth/register/provider", {
+      const response = await fetch(`${API_BASE_URL}/api/auth/register/provider`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -104,7 +114,9 @@ function ProviderRegister() {
           profession: profession.trim(),
           experience: experience ? `${experience} years` : undefined,
           idType,
-          idNumber: idNumber.trim()
+          idNumber: idNumber.trim(),
+          accepts_intercity: acceptsIntercity,
+          default_travel_fee: acceptsIntercity ? Number(travelFee) || 0 : 0
         })
       });
 
@@ -189,7 +201,7 @@ function ProviderRegister() {
         {/* Feedback Messages */}
         {error && (
           <div className="auth-alert auth-alert-error">
-            ⚠️ {error}
+            <Icon name="TriangleAlert" /> {error}
           </div>
         )}
 
@@ -212,7 +224,7 @@ function ProviderRegister() {
             <div className="input-container">
 
               <span className="input-icon">
-                👤
+                <Icon name="User" />
               </span>
 
               <input
@@ -240,7 +252,7 @@ function ProviderRegister() {
             <div className="input-container">
 
               <span className="input-icon">
-                ✉
+                <Icon name="Mail" />
               </span>
 
               <input
@@ -268,7 +280,7 @@ function ProviderRegister() {
             <div className="input-container">
 
               <span className="input-icon">
-                🔒
+                <Icon name="Lock" />
               </span>
 
               <input
@@ -298,7 +310,7 @@ function ProviderRegister() {
             <div className="input-container">
 
               <span className="input-icon">
-                🔒
+                <Icon name="Lock" />
               </span>
 
               <input
@@ -333,7 +345,7 @@ function ProviderRegister() {
             <div className="input-container">
 
               <span className="input-icon">
-                🛠
+                <Icon name="Wrench" />
               </span>
 
               <input
@@ -361,7 +373,7 @@ function ProviderRegister() {
             <div className="input-container">
 
               <span className="input-icon">
-                ⭐
+                <Icon name="Star" />
               </span>
 
               <input
@@ -377,6 +389,45 @@ function ProviderRegister() {
             </div>
 
           </div>
+
+
+          {/* Inter-city jobs */}
+
+          <div className="form-group">
+            <label style={{ display: "flex", alignItems: "flex-start", gap: "10px", cursor: "pointer", fontWeight: "600" }}>
+              <input
+                type="checkbox"
+                checked={acceptsIntercity}
+                onChange={(e) => setAcceptsIntercity(e.target.checked)}
+                disabled={loading}
+                style={{ marginTop: "3px" }}
+              />
+              <span>
+                I'm willing to travel for jobs in other cities
+                <span style={{ display: "block", fontSize: "12px", fontWeight: "400", color: "var(--text-3)", marginTop: "2px" }}>
+                  Customers outside your service area can then send you requests. You can send a new price or decline each one.
+                </span>
+              </span>
+            </label>
+          </div>
+
+          {acceptsIntercity && (
+            <div className="form-group">
+              <label htmlFor="travel-fee">Default travel fee (₹)</label>
+              <div className="input-container">
+                <span className="input-icon"><Icon name="Truck" /></span>
+                <input
+                  id="travel-fee"
+                  type="number"
+                  min="0"
+                  placeholder="Added to inter-city bookings, e.g. 300 (optional)"
+                  value={travelFee}
+                  onChange={(e) => setTravelFee(e.target.value)}
+                  disabled={loading}
+                />
+              </div>
+            </div>
+          )}
 
 
           {/* Verification */}
@@ -442,7 +493,7 @@ function ProviderRegister() {
             <div className="input-container">
 
               <span className="input-icon">
-                🪪
+                <Icon name="IdCard" />
               </span>
 
               <input
@@ -486,7 +537,7 @@ function ProviderRegister() {
 
           <div className="verification-notice">
 
-            <span>🔐</span>
+            <span><Icon name="LockKeyhole" /></span>
 
             <p>
               Your provider account will remain

@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { openRazorpayCheckout, getUpiAppDeepLink } from "../utils/razorpay";
+import { API_BASE_URL } from "../config";
+import Icon from "../components/ui/Icon";
 
 export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
   const { token, user } = useAuth();
@@ -49,7 +51,7 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
   const recordPayment = async (txnId, gatewayMethod = "razorpay") => {
     setLoading(true);
     try {
-      const res = await fetch("http://localhost:5000/api/payments", {
+      const res = await fetch(`${API_BASE_URL}/api/payments`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -225,7 +227,7 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
         right: 0,
         bottom: 0,
         backgroundColor: "rgba(0, 0, 0, 0.65)",
-        backdropFilter: "blur(4px)",
+        backdropFilter: "blur(6px)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -236,23 +238,23 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
     >
       <div
         style={{
-          background: "#ffffff",
-          borderRadius: "24px",
+          background: "var(--surface)",
+          borderRadius: "16px",
           width: "100%",
           maxWidth: "480px",
           maxHeight: "90vh",
           overflowY: "auto",
-          boxShadow: "0 20px 40px rgba(0,0,0,0.25)",
-          border: "1px solid #ebd08d"
+          boxShadow: "0 20px 40px rgba(0, 0, 0, 0.25)",
+          border: "1px solid var(--border)"
         }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div
           style={{
-            background: "linear-gradient(135deg, #c98e1b, #a7700c)",
+            background: "var(--primary)",
             padding: "22px 24px",
-            color: "#ffffff",
+            color: "var(--on-primary)",
             position: "relative"
           }}
         >
@@ -262,9 +264,9 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
               position: "absolute",
               top: "16px",
               right: "16px",
-              background: "rgba(255,255,255,0.2)",
+              background: "color-mix(in srgb, var(--surface) 20%, transparent)",
               border: "none",
-              color: "#ffffff",
+              color: "var(--on-primary)",
               width: "30px",
               height: "30px",
               borderRadius: "50%",
@@ -277,10 +279,10 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
           >
             ✕
           </button>
-          <div style={{ display: "inline-block", background: "rgba(255,255,255,0.25)", padding: "2px 8px", borderRadius: "10px", fontSize: "11px", fontWeight: "800", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "6px" }}>
+          <div style={{ display: "inline-block", background: "color-mix(in srgb, var(--surface) 25%, transparent)", padding: "2px 8px", borderRadius: "10px", fontSize: "11px", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "6px" }}>
             Secure Checkout
           </div>
-          <h2 style={{ margin: 0, fontSize: "20px", fontWeight: "800" }}>Complete Your Payment</h2>
+          <h2 style={{ margin: 0, fontSize: "20px", fontWeight: "700" }}>Complete Your Payment</h2>
           <p style={{ margin: "2px 0 0 0", fontSize: "12px", opacity: 0.9 }}>
             SkillNest Instant Payment Gateway
           </p>
@@ -291,48 +293,48 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
           {error && (
             <div
               style={{
-                background: "#ffebeb",
-                border: "1px solid #ffcccc",
-                color: "#c41c1c",
+                background: "var(--danger-bg)",
+                border: "1px solid var(--danger-border)",
+                color: "var(--danger)",
                 padding: "10px 14px",
                 borderRadius: "10px",
                 fontSize: "13px",
                 marginBottom: "16px"
               }}
             >
-              ⚠️ {error}
+              <Icon name="TriangleAlert" /> {error}
             </div>
           )}
 
           {/* Booking Summary Box */}
           <div
             style={{
-              background: "#fffaf0",
-              border: "1px solid #f1e0a8",
-              borderRadius: "14px",
+              background: "var(--surface-2)",
+              border: "1px solid var(--border)",
+              borderRadius: "16px",
               padding: "14px 16px",
               marginBottom: "18px"
             }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
-              <span style={{ fontSize: "13px", color: "#7a6b47" }}>Service</span>
-              <strong style={{ fontSize: "13px", color: "#24202b" }}>{serviceName}</strong>
+              <span style={{ fontSize: "13px", color: "var(--text-3)" }}>Service</span>
+              <strong style={{ fontSize: "13px", color: "var(--text)" }}>{serviceName}</strong>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
-              <span style={{ fontSize: "13px", color: "#7a6b47" }}>Provider</span>
-              <span style={{ fontSize: "13px", color: "#382d12", fontWeight: "600" }}>{providerName}</span>
+              <span style={{ fontSize: "13px", color: "var(--text-3)" }}>Provider</span>
+              <span style={{ fontSize: "13px", color: "var(--text)", fontWeight: "600" }}>{providerName}</span>
             </div>
             <div
               style={{
                 display: "flex",
                 justifyContent: "space-between",
                 paddingTop: "8px",
-                borderTop: "1px dashed #ebd08d",
+                borderTop: "1px dashed var(--border)",
                 alignItems: "baseline"
               }}
             >
-              <span style={{ fontSize: "13px", fontWeight: "700", color: "#382d12" }}>Total Payable</span>
-              <strong style={{ fontSize: "20px", color: "#835b0a" }}>₹{amount.toFixed(2)}</strong>
+              <span style={{ fontSize: "13px", fontWeight: "700", color: "var(--text)" }}>Total Payable</span>
+              <strong style={{ fontSize: "20px", color: "var(--text-2)" }}>₹{amount.toFixed(2)}</strong>
             </div>
           </div>
 
@@ -349,8 +351,8 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
                   alignItems: "center",
                   justifyContent: "center",
                   fontSize: "28px",
-                  background: simulationResult.payment_status === "success" ? "#e1faea" : "#ffebeb",
-                  color: simulationResult.payment_status === "success" ? "#107c39" : "#c41c1c"
+                  background: simulationResult.payment_status === "success" ? "var(--success-bg)" : "var(--danger-bg)",
+                  color: simulationResult.payment_status === "success" ? "var(--success)" : "var(--danger)"
                 }}
               >
                 {simulationResult.payment_status === "success" ? "✓" : "✕"}
@@ -359,13 +361,13 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
               <h3
                 style={{
                   margin: "0 0 4px 0",
-                  color: simulationResult.payment_status === "success" ? "#107c39" : "#c41c1c"
+                  color: simulationResult.payment_status === "success" ? "var(--success)" : "var(--danger)"
                 }}
               >
                 {simulationResult.payment_status === "success" ? "Payment Successful!" : "Payment Failed"}
               </h3>
 
-              <p style={{ fontSize: "12px", color: "#6b6255", margin: "0 0 16px 0" }}>
+              <p style={{ fontSize: "12px", color: "var(--text-2)", margin: "0 0 16px 0" }}>
                 Transaction ID: <code>{simulationResult.transaction_id}</code>
               </p>
 
@@ -375,8 +377,8 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
                   style={{
                     flex: 1,
                     padding: "11px",
-                    background: "#c98e1b",
-                    color: "#ffffff",
+                    background: "var(--primary)",
+                    color: "var(--on-primary)",
                     border: "none",
                     borderRadius: "10px",
                     fontWeight: "700",
@@ -390,9 +392,9 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
                   onClick={onClose}
                   style={{
                     padding: "11px 18px",
-                    background: "#f4f1ea",
-                    border: "1px solid #ebd08d",
-                    color: "#68501e",
+                    background: "var(--surface-2)",
+                    border: "1px solid var(--border)",
+                    color: "var(--text-2)",
                     borderRadius: "10px",
                     fontWeight: "700",
                     fontSize: "13px",
@@ -411,7 +413,7 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
                   display: "block",
                   fontSize: "12px",
                   fontWeight: "700",
-                  color: "#68501e",
+                  color: "var(--text-2)",
                   textTransform: "uppercase",
                   marginBottom: "8px"
                 }}
@@ -426,16 +428,16 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
                   style={{
                     padding: "10px 12px",
                     borderRadius: "10px",
-                    border: paymentMethod === "card" ? "2px solid #c98e1b" : "1px solid #ebd08d",
-                    background: paymentMethod === "card" ? "#fff6de" : "#ffffff",
+                    border: paymentMethod === "card" ? "2px solid var(--accent)" : "1px solid var(--border)",
+                    background: paymentMethod === "card" ? "var(--surface-2)" : "var(--surface)",
                     fontSize: "13px",
                     fontWeight: paymentMethod === "card" ? "700" : "600",
-                    color: "#382d12",
+                    color: "var(--text)",
                     cursor: "pointer",
                     textAlign: "center"
                   }}
                 >
-                  💳 Credit / Debit Card
+                  <Icon name="CreditCard" /> Credit / Debit Card
                 </button>
                 <button
                   type="button"
@@ -443,24 +445,24 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
                   style={{
                     padding: "10px 12px",
                     borderRadius: "10px",
-                    border: paymentMethod === "upi" ? "2px solid #c98e1b" : "1px solid #ebd08d",
-                    background: paymentMethod === "upi" ? "#fff6de" : "#ffffff",
+                    border: paymentMethod === "upi" ? "2px solid var(--accent)" : "1px solid var(--border)",
+                    background: paymentMethod === "upi" ? "var(--surface-2)" : "var(--surface)",
                     fontSize: "13px",
                     fontWeight: paymentMethod === "upi" ? "700" : "600",
-                    color: "#382d12",
+                    color: "var(--text)",
                     cursor: "pointer",
                     textAlign: "center"
                   }}
                 >
-                  📱 UPI / Apps
+                  <Icon name="Smartphone" /> UPI / Apps
                 </button>
               </div>
 
               {/* CARD DETAILS FORM */}
               {paymentMethod === "card" && (
-                <div style={{ marginBottom: "18px", background: "#fcfbfa", padding: "14px", borderRadius: "12px", border: "1px solid #ebd08d" }}>
+                <div style={{ marginBottom: "18px", background: "var(--warning-bg)", padding: "14px", borderRadius: "12px", border: "1px solid var(--border)" }}>
                   <div style={{ marginBottom: "12px" }}>
-                    <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#68501e", marginBottom: "4px" }}>
+                    <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "var(--text-2)", marginBottom: "4px" }}>
                       Card Number *
                     </label>
                     <input
@@ -473,17 +475,17 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
                         width: "100%",
                         padding: "9px 12px",
                         borderRadius: "8px",
-                        border: "1px solid #ebd08d",
+                        border: "1px solid var(--border)",
                         fontSize: "14px",
                         letterSpacing: "1px",
                         outline: "none",
-                        background: "#ffffff"
+                        background: "var(--surface)"
                       }}
                     />
                   </div>
 
                   <div style={{ marginBottom: "12px" }}>
-                    <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#68501e", marginBottom: "4px" }}>
+                    <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "var(--text-2)", marginBottom: "4px" }}>
                       Cardholder Name *
                     </label>
                     <input
@@ -495,17 +497,17 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
                         width: "100%",
                         padding: "9px 12px",
                         borderRadius: "8px",
-                        border: "1px solid #ebd08d",
+                        border: "1px solid var(--border)",
                         fontSize: "13px",
                         outline: "none",
-                        background: "#ffffff"
+                        background: "var(--surface)"
                       }}
                     />
                   </div>
 
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                     <div>
-                      <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#68501e", marginBottom: "4px" }}>
+                      <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "var(--text-2)", marginBottom: "4px" }}>
                         Valid Thru *
                       </label>
                       <input
@@ -518,15 +520,15 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
                           width: "100%",
                           padding: "9px 12px",
                           borderRadius: "8px",
-                          border: "1px solid #ebd08d",
+                          border: "1px solid var(--border)",
                           fontSize: "13px",
                           outline: "none",
-                          background: "#ffffff"
+                          background: "var(--surface)"
                         }}
                       />
                     </div>
                     <div>
-                      <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#68501e", marginBottom: "4px" }}>
+                      <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "var(--text-2)", marginBottom: "4px" }}>
                         CVV / CVC *
                       </label>
                       <input
@@ -539,10 +541,10 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
                           width: "100%",
                           padding: "9px 12px",
                           borderRadius: "8px",
-                          border: "1px solid #ebd08d",
+                          border: "1px solid var(--border)",
                           fontSize: "13px",
                           outline: "none",
-                          background: "#ffffff"
+                          background: "var(--surface)"
                         }}
                       />
                     </div>
@@ -552,16 +554,16 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
 
               {/* UPI REDIRECTION & DETAILS FORM */}
               {paymentMethod === "upi" && (
-                <div style={{ marginBottom: "18px", background: "#fcfbfa", padding: "14px", borderRadius: "12px", border: "1px solid #ebd08d" }}>
-                  <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#68501e", marginBottom: "8px" }}>
+                <div style={{ marginBottom: "18px", background: "var(--warning-bg)", padding: "14px", borderRadius: "12px", border: "1px solid var(--border)" }}>
+                  <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "var(--text-2)", marginBottom: "8px" }}>
                     Select UPI App to Redirect
                   </label>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "8px", marginBottom: "14px" }}>
                     {[
-                      { id: "gpay", name: "Google Pay", icon: "🌐" },
-                      { id: "phonepe", name: "PhonePe", icon: "🟣" },
-                      { id: "paytm", name: "Paytm", icon: "🔵" },
-                      { id: "bhim", name: "BHIM", icon: "🇮🇳" }
+                      { id: "gpay", name: "Google Pay", icon: "Smartphone" },
+                      { id: "phonepe", name: "PhonePe", icon: "Smartphone" },
+                      { id: "paytm", name: "Paytm", icon: "Wallet" },
+                      { id: "bhim", name: "BHIM", icon: "Smartphone" }
                     ].map((app) => (
                       <button
                         key={app.id}
@@ -570,11 +572,11 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
                         style={{
                           padding: "8px 4px",
                           borderRadius: "8px",
-                          border: selectedUpiApp === app.id ? "2px solid #c98e1b" : "1px solid #ebd08d",
-                          background: selectedUpiApp === app.id ? "#fff6de" : "#ffffff",
+                          border: selectedUpiApp === app.id ? "2px solid var(--accent)" : "1px solid var(--border)",
+                          background: selectedUpiApp === app.id ? "var(--surface-2)" : "var(--surface)",
                           fontSize: "11px",
                           fontWeight: "700",
-                          color: "#382d12",
+                          color: "var(--text)",
                           cursor: "pointer",
                           display: "flex",
                           flexDirection: "column",
@@ -584,14 +586,14 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
                         }}
                         title={`Click to open ${app.name} or scan via Razorpay UPI`}
                       >
-                        <span style={{ fontSize: "18px" }}>{app.icon}</span>
+                        <span style={{ fontSize: "18px" }}><Icon name={app.icon} /></span>
                         <span>{app.name}</span>
                       </button>
                     ))}
                   </div>
 
                   <div>
-                    <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#68501e", marginBottom: "4px" }}>
+                    <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "var(--text-2)", marginBottom: "4px" }}>
                       Or Enter UPI ID / VPA
                     </label>
                     <input
@@ -603,15 +605,15 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
                         width: "100%",
                         padding: "9px 12px",
                         borderRadius: "8px",
-                        border: "1px solid #ebd08d",
+                        border: "1px solid var(--border)",
                         fontSize: "13px",
                         outline: "none",
-                        background: "#ffffff"
+                        background: "var(--surface)"
                       }}
                     />
-                    <span style={{ display: "block", fontSize: "11px", color: "#8a7536", marginTop: "6px", lineHeight: "1.4" }}>
-                      📱 <strong>Mobile:</strong> Tapping any app opens PhonePe / GPay directly.<br />
-                      💻 <strong>Desktop:</strong> Razorpay presents a QR code to scan with your phone, or enter your UPI ID.
+                    <span style={{ display: "block", fontSize: "11px", color: "var(--text-3)", marginTop: "6px", lineHeight: "1.4" }}>
+                      <Icon name="Smartphone" /> <strong>Mobile:</strong> Tapping any app opens PhonePe / GPay directly.<br />
+                      <Icon name="Laptop" /> <strong>Desktop:</strong> Razorpay presents a QR code to scan with your phone, or enter your UPI ID.
                     </span>
                   </div>
                 </div>
@@ -626,14 +628,14 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
                   style={{
                     width: "100%",
                     padding: "14px",
-                    background: "linear-gradient(135deg, #c98e1b, #a7700c)",
-                    color: "#ffffff",
+                    background: "var(--primary)",
+                    color: "var(--on-primary)",
                     border: "none",
                     borderRadius: "12px",
                     fontSize: "15px",
-                    fontWeight: "800",
+                    fontWeight: "700",
                     cursor: loading ? "not-allowed" : "pointer",
-                    boxShadow: "0 4px 12px rgba(201,142,27,0.3)",
+                    boxShadow: "0 4px 12px color-mix(in srgb, var(--accent) 30%, transparent)",
                     transition: "all 0.2s ease"
                   }}
                 >
@@ -649,21 +651,21 @@ export default function PaymentModal({ booking, onClose, onPaymentSuccess }) {
                   style={{
                     width: "100%",
                     padding: "10px",
-                    background: "#fdfbf7",
-                    color: "#835b0a",
-                    border: "1px dashed #ebd08d",
+                    background: "var(--surface)",
+                    color: "var(--text-2)",
+                    border: "1px dashed var(--border)",
                     borderRadius: "10px",
                     fontSize: "12px",
                     fontWeight: "700",
                     cursor: loading ? "not-allowed" : "pointer"
                   }}
                 >
-                  ⚡ Direct Instant Confirmation (Demo Test Mode)
+                  <Icon name="Zap" /> Direct Instant Confirmation (Demo Test Mode)
                 </button>
               </div>
 
-              <p style={{ margin: "10px 0 0 0", fontSize: "11px", color: "#8a7536", textAlign: "center" }}>
-                🔒 256-Bit Encrypted Payment Processing · SkillNest Safe Pay
+              <p style={{ margin: "10px 0 0 0", fontSize: "11px", color: "var(--text-3)", textAlign: "center" }}>
+                <Icon name="Lock" /> 256-Bit Encrypted Payment Processing · SkillNest Safe Pay
               </p>
             </div>
           )}

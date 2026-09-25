@@ -66,6 +66,14 @@ const createOrProcessPayment = async (req, res) => {
       });
     }
 
+    // A revised inter-city price must be accepted before paying
+    if (booking.requote_status === "pending_customer") {
+      return res.status(409).json({
+        success: false,
+        message: "The provider sent a new price for this booking. Accept or decline it before paying."
+      });
+    }
+
     // 6. Process or simulate payment
     const paymentRecord = await paymentService.processPayment({
       booking,

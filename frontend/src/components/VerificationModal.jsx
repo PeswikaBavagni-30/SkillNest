@@ -1,5 +1,7 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
+import { API_BASE_URL } from "../config";
+import Icon from "../components/ui/Icon";
 
 export default function VerificationModal({ isOpen, onClose, onVerificationUpdated }) {
   const { token, user, updateUser } = useAuth();
@@ -21,7 +23,7 @@ export default function VerificationModal({ isOpen, onClose, onVerificationUpdat
     setLoading(true);
     setError("");
     try {
-      const res = await fetch("http://localhost:5000/api/verification/status", {
+      const res = await fetch(`${API_BASE_URL}/api/verification/status`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await res.json();
@@ -40,7 +42,7 @@ export default function VerificationModal({ isOpen, onClose, onVerificationUpdat
     setError("");
     setNotice("");
     try {
-      const res = await fetch("http://localhost:5000/api/verification/start", {
+      const res = await fetch(`${API_BASE_URL}/api/verification/start`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -76,7 +78,7 @@ export default function VerificationModal({ isOpen, onClose, onVerificationUpdat
       formData.append("document", file);
       formData.append("document_type", docType);
 
-      const res = await fetch("http://localhost:5000/api/verification/upload-document", {
+      const res = await fetch(`${API_BASE_URL}/api/verification/upload-document`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
         body: formData
@@ -113,7 +115,7 @@ export default function VerificationModal({ isOpen, onClose, onVerificationUpdat
         left: 0,
         width: "100vw",
         height: "100vh",
-        background: "rgba(35, 27, 8, 0.65)",
+        background: "rgba(0, 0, 0, 0.55)",
         backdropFilter: "blur(6px)",
         display: "flex",
         alignItems: "center",
@@ -125,15 +127,15 @@ export default function VerificationModal({ isOpen, onClose, onVerificationUpdat
     >
       <div
         style={{
-          background: "#ffffff",
-          borderRadius: "24px",
+          background: "var(--surface)",
+          borderRadius: "16px",
           maxWidth: "540px",
           width: "100%",
           maxHeight: "90vh",
           overflowY: "auto",
           padding: "32px",
-          border: "1px solid #ebd08d",
-          boxShadow: "0 20px 40px rgba(0,0,0,0.25)",
+          border: "1px solid var(--border)",
+          boxShadow: "0 20px 40px rgba(0, 0, 0, 0.25)",
           position: "relative"
         }}
         onClick={(e) => e.stopPropagation()}
@@ -144,28 +146,28 @@ export default function VerificationModal({ isOpen, onClose, onVerificationUpdat
             position: "absolute",
             top: "20px",
             right: "20px",
-            background: "#f4f1ea",
+            background: "var(--surface-2)",
             border: "none",
             borderRadius: "50%",
             width: "32px",
             height: "32px",
             cursor: "pointer",
             fontWeight: "700",
-            color: "#68501e"
+            color: "var(--text-2)"
           }}
         >
           ✕
         </button>
 
         <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "8px" }}>
-          <span style={{ fontSize: "28px" }}>🛡️</span>
+          <span style={{ fontSize: "28px" }}><Icon name="ShieldCheck" /></span>
           <div>
-            <h2 style={{ margin: 0, fontSize: "20px", color: "#24202b" }}>Provider Identity Verification</h2>
-            <span style={{ fontSize: "12px", color: "#7a6b47" }}>Private & Secure Document Verification</span>
+            <h2 style={{ margin: 0, fontSize: "20px", color: "var(--text)" }}>Provider Identity Verification</h2>
+            <span style={{ fontSize: "12px", color: "var(--text-3)" }}>Private & Secure Document Verification</span>
           </div>
         </div>
 
-        <p style={{ fontSize: "13px", color: "#5c5346", lineHeight: "1.5", margin: "14px 0 18px 0" }}>
+        <p style={{ fontSize: "13px", color: "var(--text-2)", lineHeight: "1.5", margin: "14px 0 18px 0" }}>
           Upload your verification documents for administrator approval. Documents are encrypted and held in strictly private storage. Normal customers or providers never have access to your personal documents.
         </p>
 
@@ -177,9 +179,9 @@ export default function VerificationModal({ isOpen, onClose, onVerificationUpdat
               fontSize: "13px",
               fontWeight: "600",
               marginBottom: "16px",
-              background: isVerified ? "#e1faea" : "#fff8e6",
-              color: isVerified ? "#107c39" : "#835b0a",
-              border: isVerified ? "1px solid #b7ebd0" : "1px solid #ebd08d"
+              background: isVerified ? "var(--success-bg)" : "var(--surface-2)",
+              color: isVerified ? "var(--success)" : "var(--text-2)",
+              border: isVerified ? "1px solid var(--success-border)" : "1px solid var(--border)"
             }}
           >
             {notice}
@@ -192,57 +194,57 @@ export default function VerificationModal({ isOpen, onClose, onVerificationUpdat
               padding: "10px 14px",
               borderRadius: "10px",
               fontSize: "13px",
-              background: "#ffebeb",
-              color: "#c41c1c",
-              border: "1px solid #ffcccc",
+              background: "var(--danger-bg)",
+              color: "var(--danger)",
+              border: "1px solid var(--danger-border)",
               marginBottom: "16px"
             }}
           >
-            ⚠️ {error}
+            <Icon name="TriangleAlert" /> {error}
           </div>
         )}
 
         {/* Current Status Badge Card */}
         <div
           style={{
-            background: "#fffaf0",
+            background: "var(--surface-2)",
             borderRadius: "16px",
             padding: "16px",
-            border: "1px solid #f1e0a8",
+            border: "1px solid var(--border)",
             marginBottom: "20px"
           }}
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "13px", color: "#7a6b47", fontWeight: "600" }}>Verification Status</span>
+            <span style={{ fontSize: "13px", color: "var(--text-3)", fontWeight: "600" }}>Verification Status</span>
             <span
               style={{
                 padding: "5px 12px",
                 borderRadius: "20px",
                 fontSize: "12px",
-                fontWeight: "800",
+                fontWeight: "700",
                 textTransform: "uppercase",
-                background: isVerified ? "#e1faea" : isPending ? "#fff4cc" : isFailed ? "#ffebeb" : "#f4f1ea",
-                color: isVerified ? "#107c39" : isPending ? "#916a00" : isFailed ? "#c41c1c" : "#68501e"
+                background: isVerified ? "var(--success-bg)" : isPending ? "var(--accent-soft)" : isFailed ? "var(--danger-bg)" : "var(--surface-2)",
+                color: isVerified ? "var(--success)" : isPending ? "var(--text-2)" : isFailed ? "var(--danger)" : "var(--text-2)"
               }}
             >
-              {isVerified ? "✓ Verified" : isPending ? "⏳ Pending Review" : isFailed ? "✕ Verification Failed" : "Not Verified"}
+              {isVerified ? "✓ Verified" : isPending ? <><Icon name="Hourglass" /> Pending Review</> : isFailed ? "✕ Verification Failed" : "Not Verified"}
             </span>
           </div>
 
           {statusData?.verification_reference && (
-            <div style={{ marginTop: "10px", fontSize: "12px", color: "#8a7536" }}>
+            <div style={{ marginTop: "10px", fontSize: "12px", color: "var(--text-3)" }}>
               Reference: <code>{statusData.verification_reference}</code>
             </div>
           )}
 
           {statusData?.failure_reason && (
-            <div style={{ marginTop: "8px", fontSize: "12px", color: "#c41c1c", background: "#fff5f5", padding: "8px 12px", borderRadius: "8px" }}>
+            <div style={{ marginTop: "8px", fontSize: "12px", color: "var(--danger)", background: "var(--danger-bg)", padding: "8px 12px", borderRadius: "8px" }}>
               <strong>Admin Note:</strong> {statusData.failure_reason}
             </div>
           )}
 
           {statusData?.verified_at && (
-            <div style={{ marginTop: "6px", fontSize: "11px", color: "#9c8e76" }}>
+            <div style={{ marginTop: "6px", fontSize: "11px", color: "var(--text-2)" }}>
               Verified on: {new Date(statusData.verified_at).toLocaleDateString()}
             </div>
           )}
@@ -250,8 +252,8 @@ export default function VerificationModal({ isOpen, onClose, onVerificationUpdat
 
         {/* Secure Document Upload Section */}
         <div style={{ marginBottom: "20px" }}>
-          <h3 style={{ fontSize: "14px", fontWeight: "700", color: "#24202b", marginBottom: "10px" }}>
-            📑 Identity & Proof Documents (Private)
+          <h3 style={{ fontSize: "14px", fontWeight: "700", color: "var(--text)", marginBottom: "10px" }}>
+            <Icon name="Files" /> Identity & Proof Documents (Private)
           </h3>
 
           {/* Uploaded Documents List */}
@@ -265,20 +267,20 @@ export default function VerificationModal({ isOpen, onClose, onVerificationUpdat
                     alignItems: "center",
                     justifyContent: "space-between",
                     padding: "10px 14px",
-                    background: "#f8f9fa",
+                    background: "var(--surface)",
                     borderRadius: "10px",
-                    border: "1px solid #e9ecef"
+                    border: "1px solid var(--border)"
                   }}
                 >
                   <div>
-                    <div style={{ fontSize: "13px", fontWeight: "700", color: "#1e293b" }}>
-                      📄 {doc.document_type}
+                    <div style={{ fontSize: "13px", fontWeight: "700", color: "var(--info)" }}>
+                      <Icon name="FileText" /> {doc.document_type}
                     </div>
-                    <div style={{ fontSize: "11px", color: "#64748b" }}>
+                    <div style={{ fontSize: "11px", color: "var(--text-2)" }}>
                       {doc.original_name} • {(doc.file_size / 1024).toFixed(0)} KB
                     </div>
                   </div>
-                  <span style={{ fontSize: "11.5px", color: "#16a34a", fontWeight: "700" }}>
+                  <span style={{ fontSize: "11.5px", color: "var(--success)", fontWeight: "700" }}>
                     ✓ Uploaded
                   </span>
                 </div>
@@ -294,15 +296,15 @@ export default function VerificationModal({ isOpen, onClose, onVerificationUpdat
                 textAlign: "center",
                 padding: "12px 10px",
                 borderRadius: "10px",
-                border: "1px dashed #c98e1b",
-                background: "#fefbf6",
+                border: "1px dashed var(--accent)",
+                background: "var(--surface)",
                 cursor: uploadingDoc ? "wait" : "pointer",
                 fontSize: "12px",
                 fontWeight: "700",
-                color: "#68501e"
+                color: "var(--text-2)"
               }}
             >
-              {uploadingDoc ? "Uploading..." : "📤 Upload Government ID"}
+              {uploadingDoc ? "Uploading..." : <><Icon name="Upload" /> Upload Government ID</>}
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp,application/pdf"
@@ -318,15 +320,15 @@ export default function VerificationModal({ isOpen, onClose, onVerificationUpdat
                 textAlign: "center",
                 padding: "12px 10px",
                 borderRadius: "10px",
-                border: "1px dashed #cbd5e1",
-                background: "#f8fafc",
+                border: "1px dashed var(--info-border)",
+                background: "var(--info-bg)",
                 cursor: uploadingDoc ? "wait" : "pointer",
                 fontSize: "12px",
                 fontWeight: "700",
-                color: "#475569"
+                color: "var(--text-2)"
               }}
             >
-              {uploadingDoc ? "Uploading..." : "📎 Additional Document"}
+              {uploadingDoc ? "Uploading..." : <><Icon name="Paperclip" /> Additional Document</>}
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp,application/pdf"
@@ -341,28 +343,28 @@ export default function VerificationModal({ isOpen, onClose, onVerificationUpdat
         {/* Verification Controls */}
         {isVerified ? (
           <div style={{ textAlign: "center", padding: "10px 0" }}>
-            <p style={{ color: "#107c39", fontWeight: "700", fontSize: "14px" }}>
+            <p style={{ color: "var(--success)", fontWeight: "700", fontSize: "14px" }}>
               ✓ Your identity is officially verified.
             </p>
-            <span style={{ fontSize: "12px", color: "#7a6b47" }}>
+            <span style={{ fontSize: "12px", color: "var(--text-3)" }}>
               Clients can see your verified badge on all your service cards.
             </span>
           </div>
         ) : isPending ? (
           <div
             style={{
-              background: "#fffdf5",
-              border: "1px solid #ebd08d",
-              borderRadius: "14px",
+              background: "var(--surface)",
+              border: "1px solid var(--border)",
+              borderRadius: "16px",
               padding: "20px",
               textAlign: "center"
             }}
           >
-            <div style={{ fontSize: "32px", marginBottom: "8px" }}>⏳</div>
-            <h4 style={{ margin: "0 0 6px 0", color: "#835b0a", fontSize: "15px", fontWeight: "800" }}>
+            <div style={{ fontSize: "32px", marginBottom: "8px" }}><Icon name="Hourglass" /></div>
+            <h4 style={{ margin: "0 0 6px 0", color: "var(--text-2)", fontSize: "15px", fontWeight: "700" }}>
               Verification Under Review by Admin
             </h4>
-            <p style={{ margin: 0, fontSize: "13px", color: "#68501e", lineHeight: "1.5" }}>
+            <p style={{ margin: 0, fontSize: "13px", color: "var(--text-2)", lineHeight: "1.5" }}>
               Your identity proof has been submitted securely. An authorized SkillNest administrator will inspect your documentation and update your verified status.
             </p>
           </div>
@@ -374,14 +376,14 @@ export default function VerificationModal({ isOpen, onClose, onVerificationUpdat
               style={{
                 width: "100%",
                 padding: "14px",
-                background: "linear-gradient(135deg, #c98e1b, #a7700c)",
-                color: "#ffffff",
+                background: "var(--primary)",
+                color: "var(--on-primary)",
                 border: "none",
                 borderRadius: "12px",
                 fontWeight: "700",
                 fontSize: "15px",
                 cursor: actionLoading ? "wait" : "pointer",
-                boxShadow: "0 4px 12px rgba(201,142,27,0.25)"
+                boxShadow: "0 4px 12px color-mix(in srgb, var(--accent) 25%, transparent)"
               }}
             >
               {actionLoading ? "Initiating..." : "Start Identity Verification →"}
@@ -389,8 +391,8 @@ export default function VerificationModal({ isOpen, onClose, onVerificationUpdat
           </div>
         )}
 
-        <div style={{ marginTop: "18px", borderTop: "1px solid #f4f1ea", paddingTop: "12px" }}>
-          <p style={{ margin: 0, fontSize: "11px", color: "#a8997a", lineHeight: "1.4" }}>
+        <div style={{ marginTop: "18px", borderTop: "1px solid var(--border)", paddingTop: "12px" }}>
+          <p style={{ margin: 0, fontSize: "11px", color: "var(--text-3)", lineHeight: "1.4" }}>
             Disclaimer: Identity verification verifies government identification authenticity.
             Documents are stored in a private directory and only reviewed by authorized administrators.
           </p>

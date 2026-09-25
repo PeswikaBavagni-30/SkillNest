@@ -1,28 +1,4 @@
-const fs = require("fs");
-const path = require("path");
-
-const DATA_DIR = path.resolve(__dirname, "../../../data");
-const AUDIT_LOGS_FILE = path.join(DATA_DIR, "document_audit_logs.json");
-
-// Ensure audit log file exists
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-}
-if (!fs.existsSync(AUDIT_LOGS_FILE)) {
-  fs.writeFileSync(AUDIT_LOGS_FILE, JSON.stringify([]));
-}
-
-function readAuditLogs() {
-  try {
-    return JSON.parse(fs.readFileSync(AUDIT_LOGS_FILE, "utf-8"));
-  } catch {
-    return [];
-  }
-}
-
-function writeAuditLogs(data) {
-  fs.writeFileSync(AUDIT_LOGS_FILE, JSON.stringify(data, null, 2));
-}
+const supabase = require("../../config/supabase");
 
 class DocumentAuditService {
   /**
@@ -38,7 +14,6 @@ class DocumentAuditService {
       throw new Error("adminId and documentId are required for document audit logging.");
     }
 
-    const logs = readAuditLogs();
     const entry = {
       id: `audit_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       admin_id: adminId,
@@ -48,8 +23,8 @@ class DocumentAuditService {
       timestamp: new Date().toISOString()
     };
 
-    logs.unshift(entry);
-    writeAuditLogs(logs);
+    const { error } = await supabase.from("document_audit_logs").insert(entry);
+    if (error) throw new Error(`Failed to write audit log: ${error.message}`);
 
     return entry;
   }
@@ -58,7 +33,12 @@ class DocumentAuditService {
    * Retrieve document audit logs for administrators
    */
   async getAuditLogs() {
-    return readAuditLogs();
+    const { data, error } = await supabase
+      .from("document_audit_logs")
+      .select("*")
+      .order("timestamp", { ascending: false });
+    if (error) throw new Error(`Failed to load audit logs: ${error.message}`);
+    return data || [];
   }
 }
 

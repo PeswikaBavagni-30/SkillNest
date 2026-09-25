@@ -1,5 +1,6 @@
 const supabase = require("../config/supabase");
 const jwt = require("jsonwebtoken");
+const { JWT_SECRET } = require("../config/env");
 
 /**
  * Authenticate Token Middleware
@@ -41,7 +42,7 @@ const authenticateToken = async (req, res, next) => {
       try {
         const decoded = jwt.verify(
           token,
-          process.env.JWT_SECRET || "skillnest_jwt_secret_key_2026_secure"
+          JWT_SECRET
         );
         userEmail = decoded.email;
         userId = decoded.sub;
@@ -119,7 +120,30 @@ const requireRole = (allowedRoles) => {
   };
 };
 
+/**
+ * Optional Authentication Middleware
+ * Same token resolution as authenticateToken, but never rejects:
+ * attaches req.user when a valid token is present, otherwise continues as guest.
+ */
+const optionalAuth = (req, res, next) => {
+  if (!req.headers.authorization?.startsWith("Bearer ")) {
+    return next();
+  }
+
+  // Swallow any rejection response from authenticateToken and continue as guest
+  const guestRes = {
+    status: () => guestRes,
+    json: () => {
+      req.user = null;
+      next();
+    }
+  };
+
+  return authenticateToken(req, guestRes, next);
+};
+
 module.exports = {
   authenticateToken,
-  requireRole
+  requireRole,
+  optionalAuth
 };

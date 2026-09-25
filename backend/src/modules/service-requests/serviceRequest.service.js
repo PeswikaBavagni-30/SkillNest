@@ -1,45 +1,41 @@
-const fs = require("fs");
-const path = require("path");
 const supabase = require("../../config/supabase");
 const notificationService = require("../payments-notifications/notification.service");
 const locationService = require("../location/location.service");
 
-const DATA_DIR = path.resolve(__dirname, "../../../data");
-const REQUESTS_FILE = path.join(DATA_DIR, "service_requests.json");
-const RESPONSES_FILE = path.join(DATA_DIR, "request_responses.json");
+// Legacy field names the dashboards still read
+const withAliases = (res) => ({
+  ...res,
+  quote_price: res.quote_amount,
+  proposal_message: res.message,
+  turnaround_days: res.estimated_days
+});
 
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-}
-if (!fs.existsSync(REQUESTS_FILE)) {
-  fs.writeFileSync(REQUESTS_FILE, JSON.stringify([]));
-}
-if (!fs.existsSync(RESPONSES_FILE)) {
-  fs.writeFileSync(RESPONSES_FILE, JSON.stringify([]));
-}
-
-function readRequests() {
-  try {
-    return JSON.parse(fs.readFileSync(REQUESTS_FILE, "utf-8"));
-  } catch {
-    return [];
-  }
+async function findRequest(requestId) {
+  const { data, error } = await supabase.from("service_requests").select("*").eq("id", requestId).maybeSingle();
+  if (error) throw new Error(`Failed to load service request: ${error.message}`);
+  return data;
 }
 
-function writeRequests(data) {
-  fs.writeFileSync(REQUESTS_FILE, JSON.stringify(data, null, 2));
+async function listResponses(requestIds) {
+  if (requestIds.length === 0) return [];
+  const { data, error } = await supabase
+    .from("request_responses")
+    .select("*")
+    .in("request_id", requestIds)
+    .order("created_at", { ascending: false });
+  if (error) throw new Error(`Failed to load quotes: ${error.message}`);
+  return (data || []).map(withAliases);
 }
 
-function readResponses() {
-  try {
-    return JSON.parse(fs.readFileSync(RESPONSES_FILE, "utf-8"));
-  } catch {
-    return [];
-  }
-}
-
-function writeResponses(data) {
-  fs.writeFileSync(RESPONSES_FILE, JSON.stringify(data, null, 2));
+async function updateRequestRow(requestId, fields) {
+  const { data, error } = await supabase
+    .from("service_requests")
+    .update({ ...fields, updated_at: new Date().toISOString() })
+    .eq("id", requestId)
+    .select()
+    .single();
+  if (error) throw new Error(`Failed to update service request: ${error.message}`);
+  return data;
 }
 
 class ServiceRequestService {
@@ -79,7 +75,6 @@ class ServiceRequestService {
     }
     if (!finalLocation) finalLocation = "Local Service Area";
 
-    const requests = readRequests();
     const now = new Date().toISOString();
     const newRequest = {
       id: `req_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
@@ -103,33 +98,34 @@ class ServiceRequestService {
       updated_at: now
     };
 
-    requests.unshift(newRequest);
-    writeRequests(requests);
+    const { data: saved, error } = await supabase.from("service_requests").insert(newRequest).select().single();
+    if (error) throw new Error(`Failed to create service request: ${error.message}`);
 
-    return newRequest;
+    return saved;
   }
 
   /**
    * List custom service requests with optional filters
    */
   async getRequests({ customerId, status, category, providerId }) {
-    const requests = readRequests();
-    const responses = readResponses();
-
-    let filtered = requests;
+    let query = supabase.from("service_requests").select("*").order("created_at", { ascending: false });
 
     if (customerId) {
-      filtered = filtered.filter((r) => r.customer_id === customerId);
+      query = query.eq("customer_id", customerId);
     } else if (status) {
-      filtered = filtered.filter((r) => r.status.toLowerCase() === status.toLowerCase());
+      query = query.ilike("status", status);
     } else {
       // By default for providers browsing, show open and responded
-      filtered = filtered.filter((r) => ["open", "responded", "OPEN", "RESPONDED"].includes(r.status));
+      query = query.in("status", ["open", "responded", "OPEN", "RESPONDED"]);
     }
 
     if (category) {
-      filtered = filtered.filter((r) => r.category.toLowerCase().includes(category.toLowerCase()));
+      query = query.ilike("category", `%${category}%`);
     }
+
+    const { data: requests, error } = await query;
+    if (error) throw new Error(`Failed to load service requests: ${error.message}`);
+    let filtered = requests || [];
 
     // FEATURE 1: Location-Aware Custom Service Requests
     // If provider has configured location/service areas, filter out requests from outside their service area
@@ -156,6 +152,7 @@ class ServiceRequestService {
     }
 
     // Attach response summary and whether provider already responded
+    const responses = await listResponses(filtered.map((r) => r.id));
     return filtered.map((req) => {
       const reqResponses = responses.filter((res) => res.request_id === req.id);
       const hasProviderResponded = providerId ? reqResponses.some((res) => res.provider_id === providerId) : false;
@@ -173,14 +170,13 @@ class ServiceRequestService {
   /**
    * Get single request details by ID
    */
-  async getRequestById(requestId, requestingUserId = null) {
-    const requests = readRequests();
-    const request = requests.find((r) => r.id === requestId);
+  async getRequestById(requestId) {
+    const request = await findRequest(requestId);
     if (!request) {
       return null;
     }
 
-    const responses = readResponses().filter((res) => res.request_id === requestId);
+    const responses = await listResponses([requestId]);
 
     return {
       ...request,
@@ -193,55 +189,46 @@ class ServiceRequestService {
    * Update or cancel custom service request
    */
   async updateRequest(requestId, updates, customerId) {
-    const requests = readRequests();
-    const index = requests.findIndex((r) => r.id === requestId);
-    if (index === -1) {
+    const req = await findRequest(requestId);
+    if (!req) {
       throw new Error("Custom service request not found.");
     }
 
-    const req = requests[index];
     if (req.customer_id !== customerId) {
       throw new Error("Unauthorized. You can only edit your own custom requests.");
     }
 
-    if (["ACCEPTED", "CLOSED"].includes(req.status)) {
+    if (["accepted", "closed"].includes(req.status.toLowerCase())) {
       throw new Error("Cannot edit a request that has already been accepted or closed.");
     }
 
     const allowed = ["title", "category", "category_id", "description", "budget", "deadline", "preferred_date", "location", "status"];
+    const changes = {};
     allowed.forEach((field) => {
       if (updates[field] !== undefined) {
-        req[field] = updates[field];
+        changes[field] = updates[field];
       }
     });
-    req.updated_at = new Date().toISOString();
 
-    requests[index] = req;
-    writeRequests(requests);
-    return req;
+    return updateRequestRow(requestId, changes);
   }
 
   /**
    * Delete custom request
    */
   async deleteRequest(requestId, customerId, isAdmin = false) {
-    const requests = readRequests();
-    const index = requests.findIndex((r) => r.id === requestId);
-    if (index === -1) {
+    const req = await findRequest(requestId);
+    if (!req) {
       throw new Error("Custom request not found.");
     }
 
-    const req = requests[index];
     if (req.customer_id !== customerId && !isAdmin) {
       throw new Error("Unauthorized. You can only delete your own custom requests.");
     }
 
-    requests.splice(index, 1);
-    writeRequests(requests);
-
-    // Also clean up responses
-    const responses = readResponses().filter((res) => res.request_id !== requestId);
-    writeResponses(responses);
+    // Quotes are removed by the ON DELETE CASCADE on request_responses
+    const { error } = await supabase.from("service_requests").delete().eq("id", requestId);
+    if (error) throw new Error(`Failed to delete service request: ${error.message}`);
 
     return { success: true };
   }
@@ -258,8 +245,7 @@ class ServiceRequestService {
     message,
     estimatedDays
   }) {
-    const requests = readRequests();
-    const request = requests.find((r) => r.id === requestId);
+    const request = await findRequest(requestId);
 
     if (!request) {
       throw new Error("Custom service request not found.");
@@ -271,41 +257,35 @@ class ServiceRequestService {
       throw new Error("You cannot submit a quote for your own custom request.");
     }
 
-    const responses = readResponses();
-    const existingIndex = responses.findIndex(
-      (res) => res.request_id === requestId && res.provider_id === providerId
-    );
+    const { data: existing } = await supabase
+      .from("request_responses")
+      .select("id, created_at")
+      .eq("request_id", requestId)
+      .eq("provider_id", providerId)
+      .maybeSingle();
 
     const now = new Date().toISOString();
-    const responsePayload = {
-      id: existingIndex >= 0 ? responses[existingIndex].id : `resp_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+    const row = {
+      id: existing ? existing.id : `resp_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       request_id: requestId,
       provider_id: providerId,
       provider_name: providerName || "SkillNest Partner",
       provider_verified: Boolean(isVerified),
       quote_amount: Number(quoteAmount) || 0,
-      quote_price: Number(quoteAmount) || 0,
       message: (message || "").trim(),
-      proposal_message: (message || "").trim(),
       estimated_days: estimatedDays ? Number(estimatedDays) : 3,
-      turnaround_days: estimatedDays ? Number(estimatedDays) : 3,
       status: "pending",
-      created_at: existingIndex >= 0 ? responses[existingIndex].created_at : now,
+      created_at: existing ? existing.created_at : now,
       updated_at: now
     };
 
-    if (existingIndex >= 0) {
-      responses[existingIndex] = responsePayload;
-    } else {
-      responses.unshift(responsePayload);
-    }
-    writeResponses(responses);
+    const { error: saveErr } = await supabase.from("request_responses").upsert(row, { onConflict: "id" });
+    if (saveErr) throw new Error(`Failed to save quote: ${saveErr.message}`);
+    const responsePayload = withAliases(row);
 
     // Mark request as responded
     if (request.status.toLowerCase() === "open") {
-      request.status = "responded";
-      request.updated_at = now;
-      writeRequests(requests);
+      await updateRequestRow(requestId, { status: "responded" });
     }
 
     // Send in-app notification to the Customer
@@ -313,7 +293,7 @@ class ServiceRequestService {
       await notificationService.createNotification({
         userId: request.customer_id,
         title: "New Quote on Custom Request",
-        message: `${providerName || "A provider"} quoted ₹${quoteAmount} for "${request.title}": "${message.substring(0, 80)}..."`
+        message: `${providerName || "A provider"} quoted ₹${quoteAmount} for "${request.title}": "${(message || "").substring(0, 80)}..."`
       });
     } catch (notifErr) {
       console.warn("Failed to notify customer of quote:", notifErr);
@@ -330,8 +310,7 @@ class ServiceRequestService {
    * 4. Sends in-app notifications to both customer and provider
    */
   async acceptResponse({ requestId, responseId, customerId }) {
-    const requests = readRequests();
-    const request = requests.find((r) => r.id === requestId);
+    let request = await findRequest(requestId);
 
     if (!request) {
       throw new Error("Custom service request not found.");
@@ -343,8 +322,8 @@ class ServiceRequestService {
       throw new Error("This request has already been accepted.");
     }
 
-    const responses = readResponses();
-    const targetResponse = responses.find((res) => res.id === responseId && res.request_id === requestId);
+    const responses = await listResponses([requestId]);
+    const targetResponse = responses.find((res) => res.id === responseId);
 
     if (!targetResponse) {
       throw new Error("Quote response not found for this request.");
@@ -353,21 +332,17 @@ class ServiceRequestService {
     const now = new Date().toISOString();
 
     // Mark target response accepted, others declined
-    responses.forEach((res) => {
-      if (res.request_id === requestId) {
-        res.status = res.id === responseId ? "accepted" : "declined";
-        res.updated_at = now;
-      }
-    });
-    writeResponses(responses);
+    await supabase.from("request_responses").update({ status: "declined", updated_at: now }).eq("request_id", requestId).neq("id", responseId);
+    await supabase.from("request_responses").update({ status: "accepted", updated_at: now }).eq("id", responseId);
+    targetResponse.status = "accepted";
 
     // Mark request accepted
-    request.status = "accepted";
-    request.accepted_response_id = responseId;
-    request.accepted_provider_id = targetResponse.provider_id;
-    request.accepted_quote_amount = targetResponse.quote_amount || targetResponse.quote_price;
-    request.updated_at = now;
-    writeRequests(requests);
+    request = await updateRequestRow(requestId, {
+      status: "accepted",
+      accepted_response_id: responseId,
+      accepted_provider_id: targetResponse.provider_id,
+      accepted_quote_amount: targetResponse.quote_amount
+    });
 
     // Integrate with Member 3 BOOKINGS table:
     // 1. Check if provider has an existing service in this category, or any service
@@ -432,8 +407,7 @@ class ServiceRequestService {
 
       if (!bookingErr && bookingData) {
         createdBooking = bookingData;
-        request.booking_id = bookingData.booking_id;
-        writeRequests(requests);
+        request = await updateRequestRow(requestId, { booking_id: bookingData.booking_id });
       } else {
         console.error("Failed to insert booking for custom request:", bookingErr);
       }

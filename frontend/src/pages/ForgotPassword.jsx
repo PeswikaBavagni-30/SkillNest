@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { API_BASE_URL } from "../config";
 import "../App.css";
+import Icon from "../components/ui/Icon";
 
 function ForgotPassword() {
   const [email, setEmail] = useState("");
@@ -27,7 +29,7 @@ function ForgotPassword() {
     setLoading(true);
 
     try {
-      const response = await fetch("http://localhost:5000/api/auth/forgot-password", {
+      const response = await fetch(`${API_BASE_URL}/api/auth/forgot-password`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -81,7 +83,7 @@ function ForgotPassword() {
         {/* Feedback Messages */}
         {error && (
           <div className="auth-alert auth-alert-error">
-            ⚠️ {error}
+            <Icon name="TriangleAlert" /> {error}
           </div>
         )}
 
@@ -98,7 +100,7 @@ function ForgotPassword() {
               Registered Email
             </label>
             <div className="input-container">
-              <span className="input-icon">✉</span>
+              <span className="input-icon"><Icon name="Mail" /></span>
               <input
                 id="recovery-email"
                 type="email"
@@ -125,7 +127,7 @@ function ForgotPassword() {
           <Link
             to="/login"
             style={{
-              color: "#9c7606",
+              color: "var(--accent-text)",
               textDecoration: "none",
               fontWeight: "600",
               fontSize: "14px"

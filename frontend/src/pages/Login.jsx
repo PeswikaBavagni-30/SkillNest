@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { API_BASE_URL } from "../config";
 import "../App.css";
+import Icon from "../components/ui/Icon";
 
 function Login() {
   const navigate = useNavigate();
@@ -28,7 +30,7 @@ function Login() {
     setLoading(true);
 
     try {
-      const response = await fetch("http://localhost:5000/api/auth/login", {
+      const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -124,7 +126,7 @@ function Login() {
         {/* Feedback Messages */}
         {error && (
           <div className="auth-alert auth-alert-error">
-            ⚠️ {error}
+            <Icon name="TriangleAlert" /> {error}
           </div>
         )}
 
@@ -149,7 +151,7 @@ function Login() {
             <div className="input-container">
 
               <span className="input-icon">
-                ✉
+                <Icon name="Mail" />
               </span>
 
               <input
@@ -177,7 +179,7 @@ function Login() {
             <div className="input-container">
 
               <span className="input-icon">
-                🔒
+                <Icon name="Lock" />
               </span>
 
               <input
@@ -195,7 +197,7 @@ function Login() {
                 style={{ cursor: "pointer", userSelect: "none" }}
                 title={showPassword ? "Hide password" : "Show password"}
               >
-                {showPassword ? "🙈" : "◉"}
+                {showPassword ? <><Icon name="EyeOff" /></> : "◉"}
               </span>
 
             </div>
@@ -210,7 +212,7 @@ function Login() {
             <Link
               to="/forgot-password"
               style={{
-                color: "#9c7606",
+                color: "var(--accent-text)",
                 textDecoration: "none",
                 fontWeight: "600",
                 fontSize: "13px"

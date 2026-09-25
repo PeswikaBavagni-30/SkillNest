@@ -1,27 +1,25 @@
 const fs = require("fs");
 const path = require("path");
 
-const DATA_DIR = path.resolve(__dirname, "../../../data");
-const PORTFOLIO_FILE = path.join(DATA_DIR, "portfolios.json");
+const supabase = require("../../config/supabase");
 
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-}
-if (!fs.existsSync(PORTFOLIO_FILE)) {
-  fs.writeFileSync(PORTFOLIO_FILE, JSON.stringify([]));
-}
+const TABLE = "portfolio_items";
 
-function readPortfolios() {
-  try {
-    const raw = fs.readFileSync(PORTFOLIO_FILE, "utf-8");
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
+async function listForProvider(providerId) {
+  const { data, error } = await supabase.from(TABLE).select("*").eq("provider_id", providerId);
+  if (error) throw new Error(`Failed to load portfolio: ${error.message}`);
+  return data || [];
 }
 
-function writePortfolios(data) {
-  fs.writeFileSync(PORTFOLIO_FILE, JSON.stringify(data, null, 2));
+async function findItem(portfolioId) {
+  const { data, error } = await supabase.from(TABLE).select("*").eq("id", portfolioId).maybeSingle();
+  if (error) throw new Error(`Failed to load portfolio item: ${error.message}`);
+  return data;
+}
+
+async function setPrimaryFor(providerId, portfolioId) {
+  await supabase.from(TABLE).update({ is_primary: false }).eq("provider_id", providerId).neq("id", portfolioId);
+  await supabase.from(TABLE).update({ is_primary: true }).eq("id", portfolioId);
 }
 
 class PortfolioService {
@@ -30,8 +28,7 @@ class PortfolioService {
    * @param {string} providerId
    */
   async getByProvider(providerId) {
-    const items = readPortfolios();
-    const providerItems = items.filter((item) => item.provider_id === providerId);
+    const providerItems = await listForProvider(providerId);
     // Sort: primary first, then most recent
     return providerItems.sort((a, b) => {
       if (a.is_primary && !b.is_primary) return -1;
@@ -49,18 +46,9 @@ class PortfolioService {
       throw new Error("Provider ID and image URL are required.");
     }
 
-    const items = readPortfolios();
+    const existing = await listForProvider(providerId);
     const now = new Date().toISOString();
-    const shouldBePrimary = Boolean(isPrimary) || items.filter((i) => i.provider_id === providerId).length === 0;
-
-    // If marked as primary, reset other items for this provider
-    if (shouldBePrimary) {
-      items.forEach((i) => {
-        if (i.provider_id === providerId) {
-          i.is_primary = false;
-        }
-      });
-    }
+    const shouldBePrimary = Boolean(isPrimary) || existing.length === 0;
 
     const newItem = {
       id: `port_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
@@ -71,8 +59,11 @@ class PortfolioService {
       created_at: now
     };
 
-    items.unshift(newItem);
-    writePortfolios(items);
+    const { error } = await supabase.from(TABLE).insert(newItem);
+    if (error) throw new Error(`Failed to save portfolio item: ${error.message}`);
+
+    // If marked as primary, reset other items for this provider
+    if (shouldBePrimary) await setPrimaryFor(providerId, newItem.id);
     return newItem;
   }
 
@@ -81,8 +72,7 @@ class PortfolioService {
    * @param {Object} params
    */
   async setPrimary({ portfolioId, providerId, isAdmin = false }) {
-    const items = readPortfolios();
-    const item = items.find((i) => i.id === portfolioId);
+    const item = await findItem(portfolioId);
 
     if (!item) {
       throw new Error("Portfolio item not found.");
@@ -91,14 +81,8 @@ class PortfolioService {
       throw new Error("Access denied. You do not own this portfolio item.");
     }
 
-    items.forEach((i) => {
-      if (i.provider_id === item.provider_id) {
-        i.is_primary = i.id === portfolioId;
-      }
-    });
-
-    writePortfolios(items);
-    return item;
+    await setPrimaryFor(item.provider_id, portfolioId);
+    return { ...item, is_primary: true };
   }
 
   /**
@@ -106,14 +90,12 @@ class PortfolioService {
    * @param {Object} params
    */
   async deleteItem({ portfolioId, providerId, isAdmin = false }) {
-    const items = readPortfolios();
-    const itemIndex = items.findIndex((i) => i.id === portfolioId);
+    const item = await findItem(portfolioId);
 
-    if (itemIndex === -1) {
+    if (!item) {
       throw new Error("Portfolio item not found.");
     }
 
-    const item = items[itemIndex];
     if (item.provider_id !== providerId && !isAdmin) {
       throw new Error("Access denied. You do not own this portfolio item.");
     }
@@ -131,15 +113,16 @@ class PortfolioService {
       }
     }
 
-    items.splice(itemIndex, 1);
+    const { error } = await supabase.from(TABLE).delete().eq("id", portfolioId);
+    if (error) throw new Error(`Failed to delete portfolio item: ${error.message}`);
 
-    // If deleted item was primary, promote the next available item
-    const remainingForProvider = items.filter((i) => i.provider_id === item.provider_id);
-    if (item.is_primary && remainingForProvider.length > 0) {
-      remainingForProvider[0].is_primary = true;
+    // If deleted item was primary, promote the most recent remaining item
+    if (item.is_primary) {
+      const remaining = (await listForProvider(item.provider_id))
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+      if (remaining.length > 0) await setPrimaryFor(item.provider_id, remaining[0].id);
     }
 
-    writePortfolios(items);
     return { success: true, message: "Portfolio item deleted." };
   }
 }

@@ -18,15 +18,15 @@ export default function ProtectedRoute({ children, allowedRole }) {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        background: "#fffaf0",
-        fontFamily: "'Outfit', sans-serif"
+        background: "var(--surface-2)",
+        fontFamily: "inherit"
       }}>
         <div style={{ textAlign: "center" }}>
           <div style={{
             width: "42px",
             height: "42px",
-            border: "4px solid #f1e0a8",
-            borderTop: "4px solid #c98e1b",
+            border: "4px solid var(--border)",
+            borderTop: "4px solid var(--accent)",
             borderRadius: "50%",
             animation: "spin 0.8s linear infinite",
             margin: "0 auto 16px auto"
@@ -37,7 +37,7 @@ export default function ProtectedRoute({ children, allowedRole }) {
               100% { transform: rotate(360deg); }
             }
           `}</style>
-          <p style={{ color: "#7a6b47", fontSize: "14px", fontWeight: "600" }}>
+          <p style={{ color: "var(--text-3)", fontSize: "14px", fontWeight: "600" }}>
             Verifying SkillNest session...
           </p>
         </div>

@@ -1,7 +1,9 @@
 import { useState, useEffect } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import PasswordValidator, { isPasswordValid } from "../components/PasswordValidator";
+import { API_BASE_URL } from "../config";
 import "../App.css";
+import Icon from "../components/ui/Icon";
 
 function ResetPassword() {
   const navigate = useNavigate();
@@ -59,7 +61,7 @@ function ResetPassword() {
     setLoading(true);
 
     try {
-      const response = await fetch("http://localhost:5000/api/auth/reset-password", {
+      const response = await fetch(`${API_BASE_URL}/api/auth/reset-password`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -119,7 +121,7 @@ function ResetPassword() {
         {/* Feedback Messages */}
         {error && (
           <div className="auth-alert auth-alert-error">
-            ⚠️ {error}
+            <Icon name="TriangleAlert" /> {error}
           </div>
         )}
 
@@ -134,7 +136,7 @@ function ResetPassword() {
           <div className="form-group">
             <label htmlFor="new-password">New Password</label>
             <div className="input-container">
-              <span className="input-icon">🔒</span>
+              <span className="input-icon"><Icon name="Lock" /></span>
               <input
                 id="new-password"
                 type={showPassword ? "text" : "password"}
@@ -148,7 +150,7 @@ function ResetPassword() {
                 onClick={() => setShowPassword(!showPassword)}
                 style={{ cursor: "pointer", userSelect: "none" }}
               >
-                {showPassword ? "🙈" : "◉"}
+                {showPassword ? <><Icon name="EyeOff" /></> : "◉"}
               </span>
             </div>
             <PasswordValidator password={password} />
@@ -158,7 +160,7 @@ function ResetPassword() {
           <div className="form-group">
             <label htmlFor="confirm-new-password">Confirm New Password</label>
             <div className="input-container">
-              <span className="input-icon">🔒</span>
+              <span className="input-icon"><Icon name="Lock" /></span>
               <input
                 id="confirm-new-password"
                 type="password"
@@ -185,7 +187,7 @@ function ResetPassword() {
           <Link
             to="/login"
             style={{
-              color: "#9c7606",
+              color: "var(--accent-text)",
               textDecoration: "none",
               fontWeight: "600",
               fontSize: "14px"

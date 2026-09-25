@@ -1,7 +1,7 @@
 const express = require("express");
 const cors = require("cors");
 const path = require("path");
-require("dotenv").config({ path: path.resolve(__dirname, ".env") });
+const { CORS_ORIGINS } = require("./src/config/env");
 
 const supabase = require("./src/config/supabase");
 const authRoutes = require("./src/routes/authRoutes");
@@ -16,18 +16,21 @@ const portfolioRoutes = require("./src/modules/portfolio/portfolio.routes");
 const serviceRequestRoutes = require("./src/modules/service-requests/serviceRequest.routes");
 const aiRoutes = require("./src/modules/ai/ai.routes");
 const locationRoutes = require("./src/modules/location/location.routes");
+const reviewRoutes = require("./src/modules/reviews/review.routes");
+const availabilityRoutes = require("./src/modules/availability/availability.routes");
+const messageRoutes = require("./src/modules/messages/message.routes");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Enable CORS for any frontend requests on localhost
+// Only allow browser requests from configured frontend origins (CORS_ORIGINS in .env).
+// Requests without an Origin header (curl, server-to-server) are not subject to CORS.
 app.use(cors({
   origin: (origin, callback) => {
-    // Allow any localhost port (5173, 5174, 5175, 3000, etc.) or no-origin (like curl / mobile)
-    if (!origin || /^http:\/\/localhost(:\d+)?$/.test(origin) || /^http:\/\/127\.0\.0\.1(:\d+)?$/.test(origin)) {
+    if (!origin || CORS_ORIGINS.includes(origin)) {
       callback(null, true);
     } else {
-      callback(null, true); // Permissive in dev mode
+      callback(null, false);
     }
   },
   credentials: true
@@ -53,6 +56,9 @@ app.use("/api/portfolio", portfolioRoutes);
 app.use("/api/service-requests", serviceRequestRoutes);
 app.use("/api/ai", aiRoutes);
 app.use("/api/location", locationRoutes);
+app.use("/api/reviews", reviewRoutes);
+app.use("/api/availability", availabilityRoutes);
+app.use("/api/messages", messageRoutes);
 
 // Health check endpoint
 app.get("/api/health", async (req, res) => {

@@ -2,7 +2,10 @@ import { useState, useEffect } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { openRazorpayCheckout, getUpiAppDeepLink } from "../utils/razorpay";
+import { API_BASE_URL } from "../config";
+import AppHeader, { PageContainer } from "../components/layout/AppHeader";
 import "./Dashboard.css";
+import Icon from "../components/ui/Icon";
 
 export default function PaymentPage() {
   const { bookingId } = useParams();
@@ -35,7 +38,7 @@ export default function PaymentPage() {
     setError("");
     try {
       // 1. Fetch booking details
-      const bRes = await fetch(`http://localhost:5000/api/bookings/${bookingId}`, {
+      const bRes = await fetch(`${API_BASE_URL}/api/bookings/${bookingId}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const bData = await bRes.json();
@@ -47,7 +50,7 @@ export default function PaymentPage() {
       setBooking(bData.booking);
 
       // 2. Fetch existing payment record if any
-      const pRes = await fetch(`http://localhost:5000/api/payments/${bookingId}`, {
+      const pRes = await fetch(`${API_BASE_URL}/api/payments/${bookingId}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const pData = await pRes.json();
@@ -80,7 +83,7 @@ export default function PaymentPage() {
   const recordPayment = async (txnId) => {
     setSubmitting(true);
     try {
-      const res = await fetch("http://localhost:5000/api/payments", {
+      const res = await fetch(`${API_BASE_URL}/api/payments`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -238,7 +241,7 @@ export default function PaymentPage() {
           <div className="mini-leaf-logo" style={{ margin: "0 auto 16px auto" }}>
             <span></span><span></span><span></span>
           </div>
-          <h3 style={{ color: "#835b0a" }}>Loading Payment Checkout...</h3>
+          <h3 style={{ color: "var(--text-2)" }}>Loading Payment Checkout...</h3>
         </div>
       </div>
     );
@@ -251,24 +254,24 @@ export default function PaymentPage() {
           style={{
             maxWidth: "500px",
             margin: "40px auto",
-            background: "#ffffff",
+            background: "var(--surface)",
             padding: "30px",
-            borderRadius: "20px",
-            border: "1px solid #ebd08d",
+            borderRadius: "16px",
+            border: "1px solid var(--border)",
             textAlign: "center"
           }}
         >
-          <span style={{ fontSize: "40px" }}>⚠️</span>
-          <h2 style={{ color: "#c41c1c", marginTop: "12px" }}>Booking Not Found</h2>
-          <p style={{ color: "#7a6b47" }}>{error}</p>
+          <span style={{ fontSize: "40px" }}><Icon name="TriangleAlert" /></span>
+          <h2 style={{ color: "var(--danger)", marginTop: "12px" }}>Booking Not Found</h2>
+          <p style={{ color: "var(--text-3)" }}>{error}</p>
           <Link
             to="/dashboard"
             style={{
               display: "inline-block",
               marginTop: "16px",
               padding: "10px 20px",
-              background: "#c98e1b",
-              color: "#ffffff",
+              background: "var(--primary)",
+              color: "var(--on-primary)",
               borderRadius: "10px",
               textDecoration: "none",
               fontWeight: "700"
@@ -288,41 +291,19 @@ export default function PaymentPage() {
 
   return (
     <div className="dashboard-page">
-      {/* NAVBAR */}
-      <header className="dashboard-navbar">
-        <Link to="/dashboard" className="dashboard-logo">
-          <div className="mini-leaf-logo">
-            <span></span><span></span><span></span>
-          </div>
-          <span>SkillNest Pay</span>
+      <AppHeader homeTo="/dashboard" label="Pay">
+        <Link to="/dashboard" className="sn-btn sn-btn-secondary">
+          ← Back to Bookings
         </Link>
-
-        <div className="dashboard-navbar-right">
-          <Link
-            to="/dashboard"
-            style={{
-              padding: "8px 16px",
-              background: "#fff6de",
-              border: "1px solid #ebd08d",
-              borderRadius: "10px",
-              color: "#835b0a",
-              textDecoration: "none",
-              fontWeight: "600",
-              fontSize: "13px"
-            }}
-          >
-            ← Back to Bookings
-          </Link>
-        </div>
-      </header>
+      </AppHeader>
 
       {/* CONTENT */}
-      <main style={{ maxWidth: "800px", margin: "40px auto", padding: "0 20px" }}>
+      <PageContainer narrow>
         {/* Banner */}
         <div
           style={{
-            background: "linear-gradient(135deg, #fff2d6, #ffe6ad)",
-            border: "1px solid #ebd08d",
+            background: "var(--accent-soft)",
+            border: "1px solid var(--border)",
             borderRadius: "16px",
             padding: "16px 20px",
             display: "flex",
@@ -334,15 +315,15 @@ export default function PaymentPage() {
           }}
         >
           <div>
-            <strong style={{ color: "#835b0a", fontSize: "14px" }}>🧪 Sandbox Test Gateway</strong>
-            <p style={{ margin: "2px 0 0 0", color: "#68501e", fontSize: "12px" }}>
+            <strong style={{ color: "var(--text-2)", fontSize: "14px" }}><Icon name="FlaskConical" /> Sandbox Test Gateway</strong>
+            <p style={{ margin: "2px 0 0 0", color: "var(--text-2)", fontSize: "12px" }}>
               Secure Test Payment Gateway · Sandbox Demo Simulation
             </p>
           </div>
           <span
             style={{
-              background: "#835b0a",
-              color: "#ffffff",
+              background: "var(--primary)",
+              color: "var(--on-primary)",
               padding: "4px 10px",
               borderRadius: "12px",
               fontSize: "11px",
@@ -356,16 +337,16 @@ export default function PaymentPage() {
         {error && (
           <div
             style={{
-              background: "#ffebeb",
-              border: "1px solid #ffcccc",
-              color: "#c41c1c",
+              background: "var(--danger-bg)",
+              border: "1px solid var(--danger-border)",
+              color: "var(--danger)",
               padding: "12px 16px",
               borderRadius: "12px",
               marginBottom: "20px",
               fontSize: "14px"
             }}
           >
-            ⚠️ {error}
+            <Icon name="TriangleAlert" /> {error}
           </div>
         )}
 
@@ -373,52 +354,52 @@ export default function PaymentPage() {
           {/* Order Details Column */}
           <div
             style={{
-              background: "#ffffff",
-              borderRadius: "20px",
+              background: "var(--surface)",
+              borderRadius: "16px",
               padding: "24px",
-              border: "1px solid #f1e0a8",
-              boxShadow: "0 4px 15px rgba(201,142,27,0.06)"
+              border: "1px solid var(--border)",
+              boxShadow: "0 4px 15px color-mix(in srgb, var(--accent) 6%, transparent)"
             }}
           >
-            <span style={{ fontSize: "11px", fontWeight: "800", color: "#c98e1b", textTransform: "uppercase" }}>
+            <span style={{ fontSize: "11px", fontWeight: "700", color: "var(--accent-text)", textTransform: "uppercase" }}>
               Booking Summary
             </span>
-            <h2 style={{ margin: "6px 0 16px 0", fontSize: "20px", color: "#24202b" }}>{serviceName}</h2>
+            <h2 style={{ margin: "6px 0 16px 0", fontSize: "20px", color: "var(--text)" }}>{serviceName}</h2>
 
             <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span style={{ color: "#7a6b47", fontSize: "13px" }}>Verified Provider</span>
-                <strong style={{ color: "#382d12", fontSize: "13px" }}>{providerName}</strong>
+                <span style={{ color: "var(--text-3)", fontSize: "13px" }}>Verified Provider</span>
+                <strong style={{ color: "var(--text)", fontSize: "13px" }}>{providerName}</strong>
               </div>
 
               <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span style={{ color: "#7a6b47", fontSize: "13px" }}>Scheduled Date</span>
-                <span style={{ color: "#382d12", fontSize: "13px" }}>{booking.booking_date}</span>
+                <span style={{ color: "var(--text-3)", fontSize: "13px" }}>Scheduled Date</span>
+                <span style={{ color: "var(--text)", fontSize: "13px" }}>{booking.booking_date}</span>
               </div>
 
               <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span style={{ color: "#7a6b47", fontSize: "13px" }}>Service Time</span>
-                <span style={{ color: "#382d12", fontSize: "13px" }}>{booking.booking_time}</span>
+                <span style={{ color: "var(--text-3)", fontSize: "13px" }}>Service Time</span>
+                <span style={{ color: "var(--text)", fontSize: "13px" }}>{booking.booking_time}</span>
               </div>
 
               <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span style={{ color: "#7a6b47", fontSize: "13px" }}>Delivery Address</span>
-                <span style={{ color: "#382d12", fontSize: "13px", maxWidth: "180px", textAlign: "right" }}>
+                <span style={{ color: "var(--text-3)", fontSize: "13px" }}>Delivery Address</span>
+                <span style={{ color: "var(--text)", fontSize: "13px", maxWidth: "180px", textAlign: "right" }}>
                   {booking.address}
                 </span>
               </div>
 
               <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span style={{ color: "#7a6b47", fontSize: "13px" }}>Booking Status</span>
+                <span style={{ color: "var(--text-3)", fontSize: "13px" }}>Booking Status</span>
                 <span
                   style={{
                     padding: "2px 8px",
                     borderRadius: "10px",
                     fontSize: "11px",
-                    fontWeight: "800",
+                    fontWeight: "700",
                     textTransform: "uppercase",
-                    background: "#e1faea",
-                    color: "#107c39"
+                    background: "var(--success-bg)",
+                    color: "var(--success)"
                   }}
                 >
                   {booking.status}
@@ -427,16 +408,16 @@ export default function PaymentPage() {
 
               {existingPayment && (
                 <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span style={{ color: "#7a6b47", fontSize: "13px" }}>Payment Status</span>
+                  <span style={{ color: "var(--text-3)", fontSize: "13px" }}>Payment Status</span>
                   <span
                     style={{
                       padding: "2px 8px",
                       borderRadius: "10px",
                       fontSize: "11px",
-                      fontWeight: "800",
+                      fontWeight: "700",
                       textTransform: "uppercase",
-                      background: isAlreadyPaid ? "#e1faea" : "#fff4cc",
-                      color: isAlreadyPaid ? "#107c39" : "#916a00"
+                      background: isAlreadyPaid ? "var(--success-bg)" : "var(--accent-soft)",
+                      color: isAlreadyPaid ? "var(--success)" : "var(--text-2)"
                     }}
                   >
                     {existingPayment.payment_status}
@@ -446,7 +427,7 @@ export default function PaymentPage() {
 
               <div
                 style={{
-                  borderTop: "1px dashed #ebd08d",
+                  borderTop: "1px dashed var(--border)",
                   paddingTop: "16px",
                   marginTop: "8px",
                   display: "flex",
@@ -454,8 +435,8 @@ export default function PaymentPage() {
                   alignItems: "baseline"
                 }}
               >
-                <span style={{ fontSize: "16px", fontWeight: "700", color: "#382d12" }}>Total Payable</span>
-                <strong style={{ fontSize: "28px", color: "#835b0a" }}>₹{amount.toFixed(2)}</strong>
+                <span style={{ fontSize: "16px", fontWeight: "700", color: "var(--text)" }}>Total Payable</span>
+                <strong style={{ fontSize: "28px", color: "var(--text-2)" }}>₹{amount.toFixed(2)}</strong>
               </div>
             </div>
           </div>
@@ -463,21 +444,21 @@ export default function PaymentPage() {
           {/* Payment Simulation Column */}
           <div
             style={{
-              background: "#ffffff",
-              borderRadius: "20px",
+              background: "var(--surface)",
+              borderRadius: "16px",
               padding: "24px",
-              border: "1px solid #f1e0a8",
-              boxShadow: "0 4px 15px rgba(201,142,27,0.06)",
+              border: "1px solid var(--border)",
+              boxShadow: "0 4px 15px color-mix(in srgb, var(--accent) 6%, transparent)",
               display: "flex",
               flexDirection: "column",
               justifyContent: "space-between"
             }}
           >
             <div>
-              <span style={{ fontSize: "11px", fontWeight: "800", color: "#c98e1b", textTransform: "uppercase" }}>
+              <span style={{ fontSize: "11px", fontWeight: "700", color: "var(--accent-text)", textTransform: "uppercase" }}>
                 Payment Method
               </span>
-              <h3 style={{ margin: "6px 0 16px 0", fontSize: "18px", color: "#24202b" }}>
+              <h3 style={{ margin: "6px 0 16px 0", fontSize: "18px", color: "var(--text)" }}>
                 Choose Mock Option
               </h3>
 
@@ -488,15 +469,15 @@ export default function PaymentPage() {
                   style={{
                     padding: "12px",
                     borderRadius: "12px",
-                    border: paymentMethod === "card" ? "2px solid #c98e1b" : "1px solid #ebd08d",
-                    background: paymentMethod === "card" ? "#fff6de" : "#ffffff",
+                    border: paymentMethod === "card" ? "2px solid var(--accent)" : "1px solid var(--border)",
+                    background: paymentMethod === "card" ? "var(--surface-2)" : "var(--surface)",
                     fontSize: "13px",
                     fontWeight: paymentMethod === "card" ? "700" : "600",
-                    color: "#382d12",
+                    color: "var(--text)",
                     cursor: "pointer"
                   }}
                 >
-                  💳 Credit / Debit Card
+                  <Icon name="CreditCard" /> Credit / Debit Card
                 </button>
                 <button
                   type="button"
@@ -504,23 +485,23 @@ export default function PaymentPage() {
                   style={{
                     padding: "12px",
                     borderRadius: "12px",
-                    border: paymentMethod === "upi" ? "2px solid #c98e1b" : "1px solid #ebd08d",
-                    background: paymentMethod === "upi" ? "#fff6de" : "#ffffff",
+                    border: paymentMethod === "upi" ? "2px solid var(--accent)" : "1px solid var(--border)",
+                    background: paymentMethod === "upi" ? "var(--surface-2)" : "var(--surface)",
                     fontSize: "13px",
                     fontWeight: paymentMethod === "upi" ? "700" : "600",
-                    color: "#382d12",
+                    color: "var(--text)",
                     cursor: "pointer"
                   }}
                 >
-                  📱 UPI / Apps
+                  <Icon name="Smartphone" /> UPI / Apps
                 </button>
               </div>
 
               {/* CARD DETAILS FORM */}
               {paymentMethod === "card" && (
-                <div style={{ marginBottom: "18px", background: "#fcfbfa", padding: "16px", borderRadius: "12px", border: "1px solid #ebd08d" }}>
+                <div style={{ marginBottom: "18px", background: "var(--warning-bg)", padding: "16px", borderRadius: "12px", border: "1px solid var(--border)" }}>
                   <div style={{ marginBottom: "12px" }}>
-                    <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#68501e", marginBottom: "4px" }}>
+                    <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "var(--text-2)", marginBottom: "4px" }}>
                       Card Number *
                     </label>
                     <input
@@ -529,11 +510,11 @@ export default function PaymentPage() {
                       value={cardNumber}
                       onChange={handleCardNumberChange}
                       maxLength={19}
-                      style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "14px", letterSpacing: "1px" }}
+                      style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "14px", letterSpacing: "1px" }}
                     />
                   </div>
                   <div style={{ marginBottom: "12px" }}>
-                    <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#68501e", marginBottom: "4px" }}>
+                    <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "var(--text-2)", marginBottom: "4px" }}>
                       Cardholder Name *
                     </label>
                     <input
@@ -541,12 +522,12 @@ export default function PaymentPage() {
                       placeholder="Name on card"
                       value={cardHolder}
                       onChange={(e) => setCardHolder(e.target.value)}
-                      style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "13px" }}
+                      style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px" }}
                     />
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                     <div>
-                      <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#68501e", marginBottom: "4px" }}>
+                      <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "var(--text-2)", marginBottom: "4px" }}>
                         Valid Thru *
                       </label>
                       <input
@@ -555,11 +536,11 @@ export default function PaymentPage() {
                         value={cardExpiry}
                         onChange={handleExpiryChange}
                         maxLength={5}
-                        style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "13px" }}
+                        style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px" }}
                       />
                     </div>
                     <div>
-                      <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#68501e", marginBottom: "4px" }}>
+                      <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "var(--text-2)", marginBottom: "4px" }}>
                         CVV *
                       </label>
                       <input
@@ -568,7 +549,7 @@ export default function PaymentPage() {
                         value={cardCvv}
                         onChange={(e) => setCardCvv(e.target.value.slice(0, 4))}
                         maxLength={4}
-                        style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "13px" }}
+                        style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px" }}
                       />
                     </div>
                   </div>
@@ -577,16 +558,16 @@ export default function PaymentPage() {
 
               {/* UPI REDIRECTION */}
               {paymentMethod === "upi" && (
-                <div style={{ marginBottom: "18px", background: "#fcfbfa", padding: "16px", borderRadius: "12px", border: "1px solid #ebd08d" }}>
-                  <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#68501e", marginBottom: "8px" }}>
+                <div style={{ marginBottom: "18px", background: "var(--warning-bg)", padding: "16px", borderRadius: "12px", border: "1px solid var(--border)" }}>
+                  <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "var(--text-2)", marginBottom: "8px" }}>
                     Choose UPI App
                   </label>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "8px", marginBottom: "14px" }}>
                     {[
-                      { id: "gpay", name: "Google Pay", icon: "🌐" },
-                      { id: "phonepe", name: "PhonePe", icon: "🟣" },
-                      { id: "paytm", name: "Paytm", icon: "🔵" },
-                      { id: "bhim", name: "BHIM", icon: "🇮🇳" }
+                      { id: "gpay", name: "Google Pay", icon: "Smartphone" },
+                      { id: "phonepe", name: "PhonePe", icon: "Smartphone" },
+                      { id: "paytm", name: "Paytm", icon: "Wallet" },
+                      { id: "bhim", name: "BHIM", icon: "Smartphone" }
                     ].map((app) => (
                       <button
                         key={app.id}
@@ -595,11 +576,11 @@ export default function PaymentPage() {
                         style={{
                           padding: "10px 6px",
                           borderRadius: "10px",
-                          border: selectedUpiApp === app.id ? "2px solid #c98e1b" : "1px solid #ebd08d",
-                          background: selectedUpiApp === app.id ? "#fff6de" : "#ffffff",
+                          border: selectedUpiApp === app.id ? "2px solid var(--accent)" : "1px solid var(--border)",
+                          background: selectedUpiApp === app.id ? "var(--surface-2)" : "var(--surface)",
                           fontSize: "11px",
                           fontWeight: "700",
-                          color: "#382d12",
+                          color: "var(--text)",
                           cursor: "pointer",
                           display: "flex",
                           flexDirection: "column",
@@ -609,14 +590,14 @@ export default function PaymentPage() {
                         }}
                         title={`Click to open ${app.name} or scan via Razorpay UPI`}
                       >
-                        <span style={{ fontSize: "20px" }}>{app.icon}</span>
+                        <span style={{ fontSize: "20px" }}><Icon name={app.icon} /></span>
                         <span>{app.name}</span>
                       </button>
                     ))}
                   </div>
 
                   <div>
-                    <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#68501e", marginBottom: "4px" }}>
+                    <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "var(--text-2)", marginBottom: "4px" }}>
                       Or Enter UPI ID / VPA
                     </label>
                     <input
@@ -624,11 +605,11 @@ export default function PaymentPage() {
                       placeholder="e.g. yourname@okhdfcbank"
                       value={upiId}
                       onChange={(e) => setUpiId(e.target.value)}
-                      style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "13px" }}
+                      style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px" }}
                     />
-                    <span style={{ display: "block", fontSize: "11px", color: "#8a7536", marginTop: "6px", lineHeight: "1.4" }}>
-                      📱 <strong>Mobile:</strong> Tapping any app opens PhonePe / GPay directly.<br />
-                      💻 <strong>Desktop:</strong> Razorpay displays a QR code to scan with your phone, or enter your UPI ID.
+                    <span style={{ display: "block", fontSize: "11px", color: "var(--text-3)", marginTop: "6px", lineHeight: "1.4" }}>
+                      <Icon name="Smartphone" /> <strong>Mobile:</strong> Tapping any app opens PhonePe / GPay directly.<br />
+                      <Icon name="Laptop" /> <strong>Desktop:</strong> Razorpay displays a QR code to scan with your phone, or enter your UPI ID.
                     </span>
                   </div>
                 </div>
@@ -643,14 +624,14 @@ export default function PaymentPage() {
                 style={{
                   width: "100%",
                   padding: "14px",
-                  background: "linear-gradient(135deg, #c98e1b, #a7700c)",
-                  color: "#ffffff",
+                  background: "var(--primary)",
+                  color: "var(--on-primary)",
                   border: "none",
                   borderRadius: "12px",
                   fontSize: "15px",
-                  fontWeight: "800",
+                  fontWeight: "700",
                   cursor: submitting ? "not-allowed" : "pointer",
-                  boxShadow: "0 4px 14px rgba(201,142,27,0.3)"
+                  boxShadow: "0 4px 14px color-mix(in srgb, var(--accent) 30%, transparent)"
                 }}
               >
                 {submitting
@@ -665,25 +646,25 @@ export default function PaymentPage() {
                 style={{
                   width: "100%",
                   padding: "10px",
-                  background: "#fdfbf7",
-                  color: "#835b0a",
-                  border: "1px dashed #ebd08d",
+                  background: "var(--surface)",
+                  color: "var(--text-2)",
+                  border: "1px dashed var(--border)",
                   borderRadius: "10px",
                   fontSize: "12px",
                   fontWeight: "700",
                   cursor: submitting ? "not-allowed" : "pointer"
                 }}
               >
-                ⚡ Direct Instant Confirmation (Demo Test Mode)
+                <Icon name="Zap" /> Direct Instant Confirmation (Demo Test Mode)
               </button>
 
-              <p style={{ margin: "6px 0 0 0", fontSize: "11px", color: "#8a7536", textAlign: "center" }}>
-                🔒 256-Bit Encrypted Payment Gateway · SkillNest Safe Pay
+              <p style={{ margin: "6px 0 0 0", fontSize: "11px", color: "var(--text-3)", textAlign: "center" }}>
+                <Icon name="Lock" /> 256-Bit Encrypted Payment Gateway · SkillNest Safe Pay
               </p>
             </div>
           </div>
         </div>
-      </main>
+      </PageContainer>
     </div>
   );
 }

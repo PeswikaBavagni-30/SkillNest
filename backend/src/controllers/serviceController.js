@@ -2,6 +2,8 @@ const fs = require("fs");
 const path = require("path");
 const supabase = require("../config/supabase");
 const locationService = require("../modules/location/location.service");
+const reviewService = require("../modules/reviews/review.service");
+const travelService = require("../modules/location/travel.service");
 
 /**
  * Helper to attach provider information to services
@@ -34,10 +36,14 @@ const attachProviderInfo = async (services) => {
     })
   );
 
+  const ratings = await reviewService.getRatingsForServices(services.map((s) => s.service_id));
+
   return services.map((s) => {
     const locSummary = locationSummaries[s.provider_id];
     return {
       ...s,
+      avg_rating: ratings[s.service_id]?.avg_rating || null,
+      review_count: ratings[s.service_id]?.review_count || 0,
       provider: providerMap[s.provider_id] || {
         full_name: "SkillNest Verified Provider",
         is_verified: true
@@ -59,7 +65,10 @@ const attachProviderInfo = async (services) => {
  */
 const getServices = async (req, res) => {
   try {
-    const { category_id, search, provider_id, available_only, city, state, pincode } = req.query;
+    const {
+      category_id, search, provider_id, available_only, city, state, pincode,
+      min_price, max_price, min_rating, verified_only, sort
+    } = req.query;
 
     let query = supabase
       .from("services")
@@ -80,6 +89,14 @@ const getServices = async (req, res) => {
 
     if (search && search.trim()) {
       query = query.ilike("service_name", `%${search.trim()}%`);
+    }
+
+    if (min_price !== undefined && min_price !== "" && !Number.isNaN(Number(min_price))) {
+      query = query.gte("price", Number(min_price));
+    }
+
+    if (max_price !== undefined && max_price !== "" && !Number.isNaN(Number(max_price))) {
+      query = query.lte("price", Number(max_price));
     }
 
     const { data: services, error } = await query;
@@ -110,7 +127,31 @@ const getServices = async (req, res) => {
           return { service: s, serves };
         })
       );
-      filteredServices = matchChecks.filter((m) => m.serves).map((m) => m.service);
+      // Providers outside the city still appear if they take inter-city jobs, marked as such
+      const outsideIds = [...new Set(matchChecks.filter((m) => !m.serves).map((m) => m.service.provider_id))];
+      const travelPrefs = await travelService.getPreferencesFor(outsideIds);
+      filteredServices = matchChecks
+        .filter((m) => m.serves || travelPrefs[m.service.provider_id]?.accepts_intercity)
+        .map((m) => (m.serves
+          ? m.service
+          : { ...m.service, intercity: true, travel_fee: travelPrefs[m.service.provider_id].default_travel_fee }));
+    }
+
+    if (verified_only === "true") {
+      filteredServices = filteredServices.filter((s) => s.provider?.is_verified);
+    }
+
+    if (min_rating && Number(min_rating) > 0) {
+      filteredServices = filteredServices.filter((s) => (s.avg_rating || 0) >= Number(min_rating));
+    }
+
+    const sorters = {
+      price_asc: (a, b) => Number(a.price) - Number(b.price),
+      price_desc: (a, b) => Number(b.price) - Number(a.price),
+      rating: (a, b) => (b.avg_rating || 0) - (a.avg_rating || 0) || b.review_count - a.review_count
+    };
+    if (sorters[sort]) {
+      filteredServices = [...filteredServices].sort(sorters[sort]);
     }
 
     return res.json({

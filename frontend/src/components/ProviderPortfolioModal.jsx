@@ -1,4 +1,6 @@
 import { useState, useEffect } from "react";
+import { API_BASE_URL } from "../config";
+import Icon from "../components/ui/Icon";
 
 export default function ProviderPortfolioModal({ isOpen, onClose, providerId, providerName }) {
   const [portfolio, setPortfolio] = useState([]);
@@ -16,7 +18,7 @@ export default function ProviderPortfolioModal({ isOpen, onClose, providerId, pr
     setLoading(true);
     setError("");
     try {
-      const res = await fetch(`http://localhost:5000/api/portfolio/${providerId}`);
+      const res = await fetch(`${API_BASE_URL}/api/portfolio/${providerId}`);
       const data = await res.json();
       if (data.success) {
         setPortfolio(data.portfolio || []);
@@ -40,7 +42,7 @@ export default function ProviderPortfolioModal({ isOpen, onClose, providerId, pr
         left: 0,
         right: 0,
         bottom: 0,
-        backgroundColor: "rgba(20, 16, 8, 0.72)",
+        backgroundColor: "rgba(0, 0, 0, 0.72)",
         backdropFilter: "blur(6px)",
         display: "flex",
         alignItems: "center",
@@ -52,15 +54,15 @@ export default function ProviderPortfolioModal({ isOpen, onClose, providerId, pr
     >
       <div
         style={{
-          background: "#ffffff",
-          borderRadius: "20px",
+          background: "var(--surface)",
+          borderRadius: "16px",
           width: "100%",
           maxWidth: "800px",
           maxHeight: "85vh",
           display: "flex",
           flexDirection: "column",
           overflow: "hidden",
-          boxShadow: "0 24px 60px rgba(0,0,0,0.3)"
+          boxShadow: "0 24px 60px rgba(0, 0, 0, 0.3)"
         }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -68,8 +70,8 @@ export default function ProviderPortfolioModal({ isOpen, onClose, providerId, pr
         <div
           style={{
             padding: "20px 24px",
-            borderBottom: "1px solid #ebd08d",
-            background: "linear-gradient(135deg, #fffcf5, #fef8eb)",
+            borderBottom: "1px solid var(--border)",
+            background: "linear-gradient(135deg, var(--surface), var(--surface-2))",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between"
@@ -77,21 +79,21 @@ export default function ProviderPortfolioModal({ isOpen, onClose, providerId, pr
         >
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <span style={{ fontSize: "22px" }}>🎨</span>
-              <h3 style={{ margin: 0, color: "#382d12", fontSize: "18px", fontWeight: "800" }}>
+              <span style={{ fontSize: "22px" }}><Icon name="Palette" /></span>
+              <h3 style={{ margin: 0, color: "var(--text)", fontSize: "18px", fontWeight: "700" }}>
                 {providerName ? `${providerName}'s Work Portfolio` : "Provider Work Portfolio"}
               </h3>
             </div>
-            <p style={{ margin: "4px 0 0", fontSize: "13px", color: "#8a7536" }}>
+            <p style={{ margin: "4px 0 0", fontSize: "13px", color: "var(--text-3)" }}>
               Real photos and proof of craftsmanship uploaded directly by this provider.
             </p>
           </div>
           <button
             onClick={onClose}
             style={{
-              background: "#fef3c7",
-              border: "1px solid #fde68a",
-              color: "#92400e",
+              background: "var(--accent-soft)",
+              border: "1px solid var(--border)",
+              color: "var(--warning)",
               borderRadius: "50%",
               width: "34px",
               height: "34px",
@@ -110,12 +112,12 @@ export default function ProviderPortfolioModal({ isOpen, onClose, providerId, pr
         {/* Content Body */}
         <div style={{ padding: "24px", overflowY: "auto", flex: 1 }}>
           {loading ? (
-            <div style={{ textAlign: "center", padding: "40px 0", color: "#8a7536" }}>
-              <div style={{ fontSize: "32px", marginBottom: "8px" }}>⏳</div>
+            <div style={{ textAlign: "center", padding: "40px 0", color: "var(--text-3)" }}>
+              <div style={{ fontSize: "32px", marginBottom: "8px" }}><Icon name="Hourglass" /></div>
               <p>Loading real portfolio work...</p>
             </div>
           ) : error ? (
-            <div style={{ padding: "16px", borderRadius: "10px", background: "#fef2f2", color: "#b91c1c", fontSize: "14px" }}>
+            <div style={{ padding: "16px", borderRadius: "10px", background: "var(--danger-bg)", color: "var(--danger)", fontSize: "14px" }}>
               {error}
             </div>
           ) : portfolio.length === 0 ? (
@@ -123,14 +125,14 @@ export default function ProviderPortfolioModal({ isOpen, onClose, providerId, pr
               style={{
                 textAlign: "center",
                 padding: "50px 20px",
-                background: "#faf8f5",
+                background: "var(--surface-2)",
                 borderRadius: "14px",
-                border: "1px dashed #ebd08d"
+                border: "1px dashed var(--border)"
               }}
             >
-              <span style={{ fontSize: "40px" }}>📷</span>
-              <h4 style={{ margin: "12px 0 6px", color: "#382d12" }}>No Portfolio Items Uploaded Yet</h4>
-              <p style={{ margin: 0, fontSize: "13px", color: "#7a6b47" }}>
+              <span style={{ fontSize: "40px" }}><Icon name="Camera" /></span>
+              <h4 style={{ margin: "12px 0 6px", color: "var(--text)" }}>No Portfolio Items Uploaded Yet</h4>
+              <p style={{ margin: 0, fontSize: "13px", color: "var(--text-3)" }}>
                 This provider has not yet published photos to their public portfolio showcase.
               </p>
             </div>
@@ -149,9 +151,9 @@ export default function ProviderPortfolioModal({ isOpen, onClose, providerId, pr
                   style={{
                     borderRadius: "14px",
                     overflow: "hidden",
-                    border: item.is_primary ? "2px solid #c98e1b" : "1px solid #ebd08d",
-                    background: "#ffffff",
-                    boxShadow: "0 4px 12px rgba(0,0,0,0.06)",
+                    border: item.is_primary ? "2px solid var(--accent)" : "1px solid var(--border)",
+                    background: "var(--surface)",
+                    boxShadow: "0 4px 12px rgba(0, 0, 0, 0.06)",
                     cursor: "pointer",
                     transition: "transform 0.2s ease, box-shadow 0.2s ease",
                     position: "relative"
@@ -159,7 +161,7 @@ export default function ProviderPortfolioModal({ isOpen, onClose, providerId, pr
                   onMouseEnter={(e) => (e.currentTarget.style.transform = "translateY(-3px)")}
                   onMouseLeave={(e) => (e.currentTarget.style.transform = "translateY(0)")}
                 >
-                  <div style={{ position: "relative", height: "170px", backgroundColor: "#f3f0e6" }}>
+                  <div style={{ position: "relative", height: "170px", backgroundColor: "var(--accent-soft)" }}>
                     <img
                       src={item.image_url}
                       alt={item.caption || "Provider work"}
@@ -175,22 +177,22 @@ export default function ProviderPortfolioModal({ isOpen, onClose, providerId, pr
                           position: "absolute",
                           top: "8px",
                           left: "8px",
-                          background: "#c98e1b",
-                          color: "#ffffff",
+                          background: "var(--primary)",
+                          color: "var(--on-primary)",
                           fontSize: "10px",
-                          fontWeight: "800",
+                          fontWeight: "700",
                           padding: "3px 8px",
                           borderRadius: "12px",
                           letterSpacing: "0.5px"
                         }}
                       >
-                        ⭐ FEATURED WORK
+                        <Icon name="Star" /> FEATURED WORK
                       </span>
                     )}
                   </div>
                   {item.caption && (
                     <div style={{ padding: "10px 12px" }}>
-                      <p style={{ margin: 0, fontSize: "12px", color: "#382d12", fontWeight: "600", lineHeight: "1.4" }}>
+                      <p style={{ margin: 0, fontSize: "12px", color: "var(--text)", fontWeight: "600", lineHeight: "1.4" }}>
                         {item.caption}
                       </p>
                     </div>
@@ -210,7 +212,7 @@ export default function ProviderPortfolioModal({ isOpen, onClose, providerId, pr
               left: 0,
               right: 0,
               bottom: 0,
-              backgroundColor: "rgba(0,0,0,0.85)",
+              backgroundColor: "rgba(0, 0, 0, 0.85)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -232,10 +234,10 @@ export default function ProviderPortfolioModal({ isOpen, onClose, providerId, pr
                 <div
                   style={{
                     marginTop: "12px",
-                    color: "#ffffff",
+                    color: "var(--on-primary)",
                     fontSize: "14px",
                     fontWeight: "600",
-                    background: "rgba(0,0,0,0.6)",
+                    background: "rgba(0, 0, 0, 0.6)",
                     padding: "8px 16px",
                     borderRadius: "20px",
                     display: "inline-block"
@@ -250,7 +252,7 @@ export default function ProviderPortfolioModal({ isOpen, onClose, providerId, pr
                   position: "absolute",
                   top: "-15px",
                   right: "-15px",
-                  background: "#ffffff",
+                  background: "var(--surface)",
                   border: "none",
                   borderRadius: "50%",
                   width: "36px",
@@ -270,8 +272,8 @@ export default function ProviderPortfolioModal({ isOpen, onClose, providerId, pr
         <div
           style={{
             padding: "16px 24px",
-            borderTop: "1px solid #ebd08d",
-            background: "#fffcf5",
+            borderTop: "1px solid var(--border)",
+            background: "var(--surface)",
             display: "flex",
             justifyContent: "flex-end"
           }}
@@ -281,9 +283,9 @@ export default function ProviderPortfolioModal({ isOpen, onClose, providerId, pr
             style={{
               padding: "9px 20px",
               borderRadius: "10px",
-              border: "1px solid #ebd08d",
-              background: "#ffffff",
-              color: "#835b0a",
+              border: "1px solid var(--border)",
+              background: "var(--surface)",
+              color: "var(--text-2)",
               fontWeight: "700",
               fontSize: "13px",
               cursor: "pointer"

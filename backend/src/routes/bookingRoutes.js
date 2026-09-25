@@ -4,6 +4,9 @@ const {
   createBooking,
   getCustomerBookings,
   getProviderBookings,
+  getProviderEarnings,
+  requoteBooking,
+  respondToRequote,
   getBookingById,
   updateBookingStatus,
   deleteBooking
@@ -19,8 +22,17 @@ router.get("/customer", authenticateToken, requireRole(["CUSTOMER", "ADMIN"]), g
 // GET /api/bookings/provider - Protected: Provider views bookings for their services
 router.get("/provider", authenticateToken, requireRole(["PROVIDER", "ADMIN"]), getProviderBookings);
 
+// GET /api/bookings/provider/earnings - Protected: Provider earnings summary (must precede /:id)
+router.get("/provider/earnings", authenticateToken, requireRole(["PROVIDER", "ADMIN"]), getProviderEarnings);
+
 // GET /api/bookings/:id - Protected: View specific booking details
 router.get("/:id", authenticateToken, getBookingById);
+
+// PUT /api/bookings/:id/requote - Provider sends a new price for a pending inter-city booking
+router.put("/:id/requote", authenticateToken, requireRole(["PROVIDER", "ADMIN"]), requoteBooking);
+
+// PUT /api/bookings/:id/requote/respond - Customer accepts or declines the new price
+router.put("/:id/requote/respond", authenticateToken, respondToRequote);
 
 // PUT /api/bookings/:id/status - Protected: Update booking status (PENDING, ACCEPTED, COMPLETED, CANCELLED)
 router.put("/:id/status", authenticateToken, updateBookingStatus);

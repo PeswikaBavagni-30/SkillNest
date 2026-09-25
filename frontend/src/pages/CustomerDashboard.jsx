@@ -1,26 +1,35 @@
-import { useState, useEffect } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useState, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import NotificationBell from "../components/NotificationBell";
 import PaymentModal from "../components/PaymentModal";
 import ModeSwitcher from "../components/ModeSwitcher";
 import ProviderPortfolioModal from "../components/ProviderPortfolioModal";
 import CustomServiceRequestModal from "../components/CustomServiceRequestModal";
+import BookingChatModal from "../components/BookingChatModal";
+import ReviewModal from "../components/ReviewModal";
+import AppHeader, { ProfileChip, PageContainer } from "../components/layout/AppHeader";
+import StatCard, { StatGrid } from "../components/ui/StatCard";
+import { API_BASE_URL } from "../config";
 import "./Dashboard.css";
+import Icon from "../components/ui/Icon";
+
+// A custom request keeps accepting quotes after the first provider responds (status "responded")
+const isAcceptingQuotes = (status) => ["open", "responded"].includes((status || "").toLowerCase());
 
 // Helper for category icons
 const getCategoryIcon = (categoryName) => {
     const name = (categoryName || "").toLowerCase();
-    if (name.includes("cook") || name.includes("chef") || name.includes("food")) return "🍳";
-    if (name.includes("clean")) return "🧹";
-    if (name.includes("beauty") || name.includes("spa") || name.includes("salon")) return "💅";
-    if (name.includes("baby") || name.includes("child") || name.includes("care")) return "👶";
-    if (name.includes("repair") || name.includes("electric") || name.includes("plumb")) return "🔧";
-    if (name.includes("tech") || name.includes("web") || name.includes("code")) return "💻";
-    if (name.includes("tutor") || name.includes("teach") || name.includes("book")) return "📚";
-    if (name.includes("garden") || name.includes("plant")) return "🌱";
-    if (name.includes("fitness") || name.includes("yoga")) return "🧘";
-    return "✨";
+    if (name.includes("cook") || name.includes("chef") || name.includes("food")) return "ChefHat";
+    if (name.includes("clean")) return "SprayCan";
+    if (name.includes("beauty") || name.includes("spa") || name.includes("salon")) return "Scissors";
+    if (name.includes("baby") || name.includes("child") || name.includes("care")) return "Baby";
+    if (name.includes("repair") || name.includes("electric") || name.includes("plumb")) return "Wrench";
+    if (name.includes("tech") || name.includes("web") || name.includes("code")) return "Laptop";
+    if (name.includes("tutor") || name.includes("teach") || name.includes("book")) return "BookOpen";
+    if (name.includes("garden") || name.includes("plant")) return "Sprout";
+    if (name.includes("fitness") || name.includes("yoga")) return "Dumbbell";
+    return "Sparkles";
 };
 
 function extractCityFromAddress(addr) {
@@ -56,6 +65,10 @@ function extractCityFromAddress(addr) {
     return "";
 }
 
+const filterLabelStyle = { display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px", fontWeight: "700", color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.4px" };
+const filterInputStyle = { padding: "7px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", color: "var(--text)", background: "var(--surface)", outline: "none" };
+const unreadBadgeStyle = { position: "absolute", top: "-7px", right: "-7px", minWidth: "18px", height: "18px", padding: "0 5px", borderRadius: "9px", background: "var(--danger)", color: "var(--on-primary)", fontSize: "11px", lineHeight: "18px", textAlign: "center", boxSizing: "border-box" };
+
 function CustomerDashboard() {
     const navigate = useNavigate();
     const { user, token, updateUser, logoutUser } = useAuth();
@@ -87,6 +100,21 @@ function CustomerDashboard() {
     const [servicesLoading, setServicesLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState("");
 
+    // Dashboard view: "explore" | "bookings" | "requests"
+    const [activeView, setActiveView] = useState("explore");
+    // Typing in the header search always shows the service results
+    const handleSearchChange = (value) => {
+        setSearchQuery(value);
+        if (value) setActiveView("explore");
+    };
+
+    // Service search filters
+    const [minPrice, setMinPrice] = useState("");
+    const [maxPrice, setMaxPrice] = useState("");
+    const [minRating, setMinRating] = useState("");
+    const [verifiedOnly, setVerifiedOnly] = useState(false);
+    const [sortBy, setSortBy] = useState("");
+
     // Member 3: Bookings State
     const [bookings, setBookings] = useState([]);
     const [bookingsLoading, setBookingsLoading] = useState(true);
@@ -99,7 +127,9 @@ function CustomerDashboard() {
     // Book Now Modal State (Feature 1: Structured Location)
     const [bookingModalService, setBookingModalService] = useState(null);
     const [bookingDate, setBookingDate] = useState("");
-    const [bookingTime, setBookingTime] = useState("10:00 AM");
+    const [bookingTime, setBookingTime] = useState("");
+    const [slotInfo, setSlotInfo] = useState(null);
+    const [slotsLoading, setSlotsLoading] = useState(false);
     const [bookingAddress, setBookingAddress] = useState(user?.address || "");
     const [bookingCity, setBookingCity] = useState(user?.city || user?.location?.city || "");
     const [bookingState, setBookingState] = useState(user?.state || user?.location?.state || "");
@@ -111,6 +141,11 @@ function CustomerDashboard() {
 
     // Booking Details Modal State
     const [selectedBookingDetails, setSelectedBookingDetails] = useState(null);
+
+    // Booking messages + reviews
+    const [chatBooking, setChatBooking] = useState(null);
+    const [unreadByBooking, setUnreadByBooking] = useState({});
+    const [reviewBooking, setReviewBooking] = useState(null);
 
     // Feature 4: Portfolio Modal State
     const [portfolioModalOpen, setPortfolioModalOpen] = useState(false);
@@ -132,17 +167,83 @@ function CustomerDashboard() {
             fetchCustomerBookings();
             fetchCustomerPayments();
             fetchMyCustomRequests();
+            fetchUnreadMessages();
         }
     }, [token]);
 
-    // Refetch services when category, search, or location changes
+    // Refetch services when category, search, location, or filters change
     useEffect(() => {
         fetchServices();
-    }, [selectedCategory, searchQuery, selectedLocationCity]);
+    }, [selectedCategory, searchQuery, selectedLocationCity, minPrice, maxPrice, minRating, verifiedOnly, sortBy]);
+
+    // Load bookable time slots whenever the booking modal's service or date changes
+    useEffect(() => {
+        if (!bookingModalService || !bookingDate) return;
+        let cancelled = false;
+        setSlotsLoading(true);
+        setBookingTime("");
+        fetch(`${API_BASE_URL}/api/availability/services/${bookingModalService.service_id}/slots?date=${bookingDate}`)
+            .then((res) => res.json())
+            .then((data) => {
+                if (!cancelled) setSlotInfo(data.success ? data : { slots: [], closed_reason: data.message });
+            })
+            .catch(() => {
+                if (!cancelled) setSlotInfo({ slots: [], closed_reason: "Could not load available times." });
+            })
+            .finally(() => {
+                if (!cancelled) setSlotsLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [bookingModalService, bookingDate]);
+
+    // The SkillNest AI chat asks to open the booking form for a service
+    useEffect(() => {
+        const openBookingFor = async (serviceId) => {
+            try {
+                const res = await fetch(`${API_BASE_URL}/api/services/${serviceId}`);
+                const data = await res.json();
+                if (data.success && data.service) handleOpenBookModal(data.service);
+            } catch (err) {
+                console.error("Could not open booking from chat:", err);
+            }
+        };
+        const openFromChat = (e) => {
+            if (e.detail?.serviceId) openBookingFor(e.detail.serviceId);
+        };
+
+        // Chat "Book" tapped on another page: it stored the service and navigated here
+        const pendingServiceId = sessionStorage.getItem("skillnest_pending_book_service");
+        if (pendingServiceId) {
+            sessionStorage.removeItem("skillnest_pending_book_service");
+            openBookingFor(pendingServiceId);
+        }
+
+        window.addEventListener("skillnest:book-service", openFromChat);
+        return () => window.removeEventListener("skillnest:book-service", openFromChat);
+    }, [user]);
+
+    const markChatRead = useCallback((id) => {
+        setUnreadByBooking((prev) => (prev[id] ? { ...prev, [id]: 0 } : prev));
+    }, []);
+
+    const fetchUnreadMessages = async () => {
+        if (!token) return;
+        try {
+            const res = await fetch(`${API_BASE_URL}/api/messages/unread`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            const data = await res.json();
+            if (data.success) setUnreadByBooking(data.by_booking || {});
+        } catch (err) {
+            console.error("Error loading unread messages:", err);
+        }
+    };
 
     const fetchCategories = async () => {
         try {
-            const res = await fetch("http://localhost:5000/api/categories");
+            const res = await fetch(`${API_BASE_URL}/api/categories`);
             const data = await res.json();
             if (data.success) {
                 setCategories(data.categories || []);
@@ -155,7 +256,7 @@ function CustomerDashboard() {
     const fetchServices = async () => {
         setServicesLoading(true);
         try {
-            let url = "http://localhost:5000/api/services?";
+            let url = `${API_BASE_URL}/api/services?`;
             if (selectedCategory) {
                 url += `category_id=${encodeURIComponent(selectedCategory)}&`;
             }
@@ -165,6 +266,11 @@ function CustomerDashboard() {
             if (selectedLocationCity && selectedLocationCity.trim()) {
                 url += `city=${encodeURIComponent(selectedLocationCity.trim())}&`;
             }
+            if (minPrice !== "") url += `min_price=${encodeURIComponent(minPrice)}&`;
+            if (maxPrice !== "") url += `max_price=${encodeURIComponent(maxPrice)}&`;
+            if (minRating) url += `min_rating=${minRating}&`;
+            if (verifiedOnly) url += "verified_only=true&";
+            if (sortBy) url += `sort=${sortBy}&`;
             const res = await fetch(url);
             const data = await res.json();
             if (data.success) {
@@ -181,7 +287,7 @@ function CustomerDashboard() {
         if (!token) return;
         setBookingsLoading(true);
         try {
-            const res = await fetch("http://localhost:5000/api/bookings/customer", {
+            const res = await fetch(`${API_BASE_URL}/api/bookings/customer`, {
                 headers: {
                     Authorization: `Bearer ${token}`
                 }
@@ -200,7 +306,7 @@ function CustomerDashboard() {
     const fetchCustomerPayments = async () => {
         if (!token) return;
         try {
-            const res = await fetch("http://localhost:5000/api/payments", {
+            const res = await fetch(`${API_BASE_URL}/api/payments`, {
                 headers: {
                     Authorization: `Bearer ${token}`
                 }
@@ -223,7 +329,7 @@ function CustomerDashboard() {
         if (!token) return;
         setCustomRequestsLoading(true);
         try {
-            const res = await fetch("http://localhost:5000/api/service-requests?my_requests=true", {
+            const res = await fetch(`${API_BASE_URL}/api/service-requests?my_requests=true`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             const data = await res.json();
@@ -242,7 +348,7 @@ function CustomerDashboard() {
         if (!window.confirm("Accept this provider's quote? A confirmed booking will be scheduled in your account.")) return;
         setAcceptingQuoteId(responseId);
         try {
-            const res = await fetch(`http://localhost:5000/api/service-requests/${requestId}/accept`, {
+            const res = await fetch(`${API_BASE_URL}/api/service-requests/${requestId}/accept`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -285,7 +391,7 @@ function CustomerDashboard() {
         setProfileLoading(true);
 
         try {
-            const response = await fetch("http://localhost:5000/api/users/profile", {
+            const response = await fetch(`${API_BASE_URL}/api/users/profile`, {
                 method: "PUT",
                 headers: {
                     "Content-Type": "application/json",
@@ -329,7 +435,8 @@ function CustomerDashboard() {
     const handleOpenBookModal = (service) => {
         setBookingModalService(service);
         setBookingDate(new Date().toISOString().split("T")[0]);
-        setBookingTime("10:00 AM");
+        setBookingTime("");
+        setSlotInfo(null);
         setBookingAddress(user?.address || "");
         const derivedCity = user?.city || user?.location?.city || selectedLocationCity || extractCityFromAddress(user?.address) || "";
         setBookingCity(derivedCity);
@@ -350,6 +457,11 @@ function CustomerDashboard() {
 
         if (!bookingDate) {
             setBookingError("Please select a booking date.");
+            return;
+        }
+
+        if (!bookingTime) {
+            setBookingError("Please pick an available time slot.");
             return;
         }
 
@@ -375,7 +487,7 @@ function CustomerDashboard() {
         setBookingSuccess("");
 
         try {
-            const response = await fetch("http://localhost:5000/api/bookings", {
+            const response = await fetch(`${API_BASE_URL}/api/bookings`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -413,12 +525,33 @@ function CustomerDashboard() {
         }
     };
 
+    // Accept or decline a provider's revised inter-city price
+    const handleRespondToRequote = async (bk, accept) => {
+        const question = accept
+            ? `Accept the new price of ₹${bk.requoted_amount}? The booking will be confirmed.`
+            : "Decline the new price? This cancels the booking.";
+        if (!window.confirm(question)) return;
+        try {
+            const res = await fetch(`${API_BASE_URL}/api/bookings/${bk.booking_id}/requote/respond`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                body: JSON.stringify({ accept })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) throw new Error(data.message || "Could not respond to the new price.");
+            fetchCustomerBookings();
+            window.dispatchEvent(new CustomEvent("skillnest_refresh_notifications"));
+        } catch (err) {
+            alert(err.message);
+        }
+    };
+
     // Cancel Booking
     const handleCancelBooking = async (bookingId) => {
         if (!window.confirm("Are you sure you want to cancel this booking?")) return;
 
         try {
-            const response = await fetch(`http://localhost:5000/api/bookings/${bookingId}/status`, {
+            const response = await fetch(`${API_BASE_URL}/api/bookings/${bookingId}/status`, {
                 method: "PUT",
                 headers: {
                     "Content-Type": "application/json",
@@ -450,89 +583,50 @@ function CustomerDashboard() {
     return (
         <div className="dashboard-page">
 
-            {/* BACKGROUND DECORATIONS */}
-            <div className="dashboard-bubble bubble-one"></div>
-            <div className="dashboard-bubble bubble-two"></div>
-            <div className="dashboard-bubble bubble-three"></div>
-            <div className="dashboard-ring ring-one"></div>
-            <div className="dashboard-ring ring-two"></div>
-
             {/* NAVBAR */}
-            <header className="dashboard-navbar">
-                <Link to="/dashboard" className="dashboard-logo">
-                    <div className="mini-leaf-logo">
-                        <span></span>
-                        <span></span>
-                        <span></span>
+            <AppHeader
+                homeTo="/dashboard"
+                search={
+                    <div className="dashboard-search">
+                        <span>⌕</span>
+                        <input
+                            type="text"
+                            placeholder="Search for services or skills..."
+                            value={searchQuery}
+                            onChange={(e) => handleSearchChange(e.target.value)}
+                        />
+                        {searchQuery && (
+                            <button
+                                onClick={() => setSearchQuery("")}
+                                style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-3)", marginRight: "10px" }}
+                            >
+                                ✕
+                            </button>
+                        )}
                     </div>
-                    <span>SkillNest</span>
-                </Link>
-
-                <div className="dashboard-search">
-                    <span>⌕</span>
-                    <input
-                        type="text"
-                        placeholder="Search for services or skills..."
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                    />
-                    {searchQuery && (
-                        <button 
-                            onClick={() => setSearchQuery("")}
-                            style={{ background: "none", border: "none", cursor: "pointer", color: "#8a7536", marginRight: "10px" }}
-                        >
-                            ✕
-                        </button>
-                    )}
-                </div>
-
-                <div className="dashboard-navbar-right" style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                    <ModeSwitcher />
-                    <NotificationBell />
-
-                    <div
-                        className="profile-mini"
-                        onClick={() => setShowProfileModal(true)}
-                        title="Click to view or edit your profile"
-                        style={{ cursor: "pointer" }}
-                    >
-                        <div className="profile-avatar">
-                            {user?.name ? user.name.charAt(0).toUpperCase() : "C"}
-                        </div>
-                        <div className="profile-info">
-                            <strong>{user?.name || "Customer"}</strong>
-                            <span>{user?.isProfileBuilt ? "Customer" : "Build Profile"}</span>
-                        </div>
-                        <span className="profile-arrow">▾</span>
-                    </div>
-
-                    <button
-                        onClick={handleLogout}
-                        className="logout-button"
-                        style={{
-                            marginLeft: "12px",
-                            padding: "8px 16px",
-                            background: "#fff2d6",
-                            border: "1px solid #ebd08d",
-                            borderRadius: "10px",
-                            color: "#835b0a",
-                            fontWeight: "600",
-                            fontSize: "13px",
-                            cursor: "pointer"
-                        }}
-                    >
-                        Sign out
-                    </button>
-                </div>
-            </header>
+                }
+            >
+                <ModeSwitcher />
+                <NotificationBell />
+                <ProfileChip
+                    name={user?.name || "Customer"}
+                    subtitle={user?.isProfileBuilt ? "Customer" : "Build Profile"}
+                    fallbackInitial="C"
+                    onClick={() => setShowProfileModal(true)}
+                    title="Click to view or edit your profile"
+                />
+                <button onClick={handleLogout} className="sn-btn sn-btn-secondary">
+                    Sign out
+                </button>
+            </AppHeader>
 
             {/* DASHBOARD CONTENT */}
-            <main className="dashboard-content">
+            <PageContainer>
 
                 {/* HERO BANNER */}
-                <section className="dashboard-hero">
-                    <div className="hero-text">
-                        <span className="hero-label">SKILLNEST VERIFIED SERVICES</span>
+                <section className="sn-page-head">
+                    <div>
+                        <span className="sn-eyebrow">SkillNest verified services</span>
                         <h1>
                             Welcome back, <span>{user?.name?.split(" ")[0] || "Friend"}!</span>
                         </h1>
@@ -542,7 +636,28 @@ function CustomerDashboard() {
                     </div>
                 </section>
 
+                <StatGrid>
+                    <StatCard icon="LayoutGrid" label="Live services" value={services.length} />
+                    <StatCard icon="Calendar" label="Active bookings" value={bookings.filter(b => b.status === "pending" || b.status === "accepted").length} />
+                    <StatCard icon="CircleCheck" label="Completed tasks" value={bookings.filter(b => b.status === "completed").length} />
+                </StatGrid>
 
+                <nav className="sn-tabs" aria-label="Dashboard sections">
+                    {[
+                        ["explore", "Explore services"],
+                        ["bookings", `My bookings${bookings.length ? ` (${bookings.length})` : ""}`],
+                        ["requests", `My requests${myCustomRequests.length ? ` (${myCustomRequests.length})` : ""}`],
+                    ].map(([id, label]) => (
+                        <button key={id} type="button" onClick={() => setActiveView(id)} className={`sn-tab${activeView === id ? " is-active" : ""}`}>
+                            {label}
+                        </button>
+                    ))}
+                </nav>
+
+
+
+                {activeView === "explore" && (
+                <>
                 {/* ================================
                     MEMBER 2: POPULAR CATEGORIES
                 ================================ */}
@@ -556,7 +671,7 @@ function CustomerDashboard() {
                             <button
                                 className="view-all-button"
                                 onClick={() => setSelectedCategory(null)}
-                                style={{ background: "#c98e1b", color: "#fff" }}
+                                style={{ background: "var(--primary)", color: "var(--on-primary)" }}
                             >
                                 Clear Filter (Show All)
                             </button>
@@ -569,11 +684,11 @@ function CustomerDashboard() {
                             onClick={() => setSelectedCategory(null)}
                             style={{
                                 cursor: "pointer",
-                                border: !selectedCategory ? "2px solid #c98e1b" : "1px solid #f1e0a8",
-                                background: !selectedCategory ? "#fff6de" : "#ffffff"
+                                border: !selectedCategory ? "2px solid var(--accent)" : "1px solid var(--border)",
+                                background: !selectedCategory ? "var(--surface-2)" : "var(--surface)"
                             }}
                         >
-                            <div className="category-icon">🌟</div>
+                            <div className="category-icon"><Icon name="LayoutGrid" /></div>
                             <h3>All Categories</h3>
                             <p>{services.length} services</p>
                         </div>
@@ -585,13 +700,13 @@ function CustomerDashboard() {
                                 onClick={() => setSelectedCategory(cat.category_id)}
                                 style={{
                                     cursor: "pointer",
-                                    border: selectedCategory === cat.category_id ? "2px solid #c98e1b" : "1px solid #f1e0a8",
-                                    background: selectedCategory === cat.category_id ? "#fff6de" : "#ffffff"
+                                    border: selectedCategory === cat.category_id ? "2px solid var(--accent)" : "1px solid var(--border)",
+                                    background: selectedCategory === cat.category_id ? "var(--surface-2)" : "var(--surface)"
                                 }}
                             >
-                                <div className="category-icon">{getCategoryIcon(cat.category_name)}</div>
+                                <div className="category-icon"><Icon name={getCategoryIcon(cat.category_name)} /></div>
                                 <h3>{cat.category_name}</h3>
-                                <p style={{ fontSize: "12px", color: "#7a6b47" }}>
+                                <p style={{ fontSize: "12px", color: "var(--text-3)" }}>
                                     {cat.description ? cat.description.slice(0, 45) + "..." : "Available now"}
                                 </p>
                             </div>
@@ -608,7 +723,7 @@ function CustomerDashboard() {
                             <span className="section-label">AVAILABLE SERVICES</span>
                             <h2>Available Services {selectedCategory && "(Filtered)"}</h2>
                         </div>
-                        <span style={{ fontSize: "14px", color: "#7a6b47", fontWeight: "600" }}>
+                        <span style={{ fontSize: "14px", color: "var(--text-3)", fontWeight: "600" }}>
                             {services.length} service{services.length === 1 ? "" : "s"} found
                         </span>
                     </div>
@@ -619,22 +734,22 @@ function CustomerDashboard() {
                         alignItems: "center",
                         justifyContent: "space-between",
                         padding: "12px 18px",
-                        background: "linear-gradient(135deg, #fffcf5, #fef8eb)",
-                        border: "1px solid #ebd08d",
+                        background: "linear-gradient(135deg, var(--surface), var(--surface-2))",
+                        border: "1px solid var(--border)",
                         borderRadius: "14px",
                         marginBottom: "20px",
                         flexWrap: "wrap",
                         gap: "12px"
                     }}>
                         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                            <span style={{ fontSize: "22px" }}>📍</span>
+                            <span style={{ fontSize: "22px" }}><Icon name="MapPin" /></span>
                             <div>
-                                <div style={{ fontSize: "11px", fontWeight: "800", color: "#8a7536", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                                <div style={{ fontSize: "11px", fontWeight: "700", color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
                                     Delivery City & Area
                                 </div>
-                                <div style={{ fontSize: "14px", fontWeight: "700", color: "#382d12" }}>
+                                <div style={{ fontSize: "14px", fontWeight: "700", color: "var(--text)" }}>
                                     {selectedLocationCity ? (
-                                        <span>Showing providers serving: <strong style={{ color: "#c98e1b" }}>{selectedLocationCity}</strong></span>
+                                        <span>Showing providers serving: <strong style={{ color: "var(--accent-text)" }}>{selectedLocationCity}</strong></span>
                                     ) : (
                                         <span>All Service Areas (No city filter active)</span>
                                     )}
@@ -651,10 +766,10 @@ function CustomerDashboard() {
                                     }}
                                     style={{
                                         padding: "6px 12px",
-                                        background: "#ffffff",
-                                        border: "1px solid #ebd08d",
+                                        background: "var(--surface)",
+                                        border: "1px solid var(--border)",
                                         borderRadius: "8px",
-                                        color: "#835b0a",
+                                        color: "var(--text-2)",
                                         fontSize: "12px",
                                         fontWeight: "600",
                                         cursor: "pointer"
@@ -671,45 +786,96 @@ function CustomerDashboard() {
                                 }}
                                 style={{
                                     padding: "7px 16px",
-                                    background: "linear-gradient(135deg, #e4a62b, #c98e1b)",
+                                    background: "var(--primary)",
                                     border: "none",
                                     borderRadius: "8px",
-                                    color: "#ffffff",
+                                    color: "var(--on-primary)",
                                     fontSize: "12px",
                                     fontWeight: "700",
                                     cursor: "pointer",
-                                    boxShadow: "0 2px 8px rgba(201, 142, 27, 0.25)"
+                                    boxShadow: "0 2px 8px color-mix(in srgb, var(--accent) 25%, transparent)"
                                 }}
                             >
-                                📍 {selectedLocationCity ? "Change Location" : "Set Your City"}
+                                <Icon name="MapPin" /> {selectedLocationCity ? "Change Location" : "Set Your City"}
                             </button>
                         </div>
                     </div>
 
+                    {/* Price / rating / verification filters */}
+                    <div style={{
+                        display: "flex",
+                        alignItems: "flex-end",
+                        flexWrap: "wrap",
+                        gap: "12px",
+                        padding: "12px 18px",
+                        background: "var(--surface)",
+                        border: "1px solid var(--border)",
+                        borderRadius: "14px",
+                        marginBottom: "20px"
+                    }}>
+                        <label style={filterLabelStyle}>
+                            Min price (₹)
+                            <input type="number" min="0" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} placeholder="0" style={{ ...filterInputStyle, width: "100px" }} />
+                        </label>
+                        <label style={filterLabelStyle}>
+                            Max price (₹)
+                            <input type="number" min="0" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} placeholder="Any" style={{ ...filterInputStyle, width: "100px" }} />
+                        </label>
+                        <label style={filterLabelStyle}>
+                            Rating
+                            <select value={minRating} onChange={(e) => setMinRating(e.target.value)} style={filterInputStyle}>
+                                <option value="">Any rating</option>
+                                <option value="4">4★ & up</option>
+                                <option value="3">3★ & up</option>
+                            </select>
+                        </label>
+                        <label style={filterLabelStyle}>
+                            Sort by
+                            <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} style={filterInputStyle}>
+                                <option value="">Newest</option>
+                                <option value="price_asc">Price: low to high</option>
+                                <option value="price_desc">Price: high to low</option>
+                                <option value="rating">Top rated</option>
+                            </select>
+                        </label>
+                        <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", fontWeight: "700", color: "var(--text)", paddingBottom: "8px", cursor: "pointer" }}>
+                            <input type="checkbox" checked={verifiedOnly} onChange={(e) => setVerifiedOnly(e.target.checked)} />
+                            ✓ Verified providers only
+                        </label>
+                        {(minPrice || maxPrice || minRating || verifiedOnly || sortBy) && (
+                            <button
+                                onClick={() => { setMinPrice(""); setMaxPrice(""); setMinRating(""); setVerifiedOnly(false); setSortBy(""); }}
+                                style={{ marginLeft: "auto", padding: "7px 12px", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "8px", color: "var(--text-2)", fontSize: "12px", fontWeight: "600", cursor: "pointer" }}
+                            >
+                                ✕ Reset filters
+                            </button>
+                        )}
+                    </div>
+
                     {servicesLoading ? (
-                        <div style={{ textAlign: "center", padding: "40px 0", color: "#8a7536" }}>
+                        <div style={{ textAlign: "center", padding: "40px 0", color: "var(--text-3)" }}>
                             Loading SkillNest services...
                         </div>
                     ) : services.length === 0 ? (
                         <div style={{
                             textAlign: "center",
                             padding: "50px 20px",
-                            background: "#ffffff",
+                            background: "var(--surface)",
                             borderRadius: "16px",
-                            border: "1px dashed #ebd08d"
+                            border: "1px dashed var(--border)"
                         }}>
-                            <span style={{ fontSize: "36px" }}>🔍</span>
-                            <h3 style={{ marginTop: "12px", color: "#382d12" }}>No services found</h3>
-                            <p style={{ color: "#7a6b47", fontSize: "14px" }}>
+                            <span style={{ fontSize: "36px" }}><Icon name="Search" /></span>
+                            <h3 style={{ marginTop: "12px", color: "var(--text)" }}>No services found</h3>
+                            <p style={{ color: "var(--text-3)", fontSize: "14px" }}>
                                 Try selecting another category or clearing your search term.
                             </p>
                             <button
-                                onClick={() => { setSelectedCategory(null); setSearchQuery(""); }}
+                                onClick={() => { setSelectedCategory(null); setSearchQuery(""); setMinPrice(""); setMaxPrice(""); setMinRating(""); setVerifiedOnly(false); }}
                                 style={{
                                     marginTop: "14px",
                                     padding: "8px 20px",
-                                    background: "#c98e1b",
-                                    color: "#fff",
+                                    background: "var(--primary)",
+                                    color: "var(--on-primary)",
                                     borderRadius: "8px",
                                     border: "none",
                                     cursor: "pointer",
@@ -727,7 +893,7 @@ function CustomerDashboard() {
                                         className="service-image"
                                         style={{
                                             backgroundImage: srv.image_url ? `url(${srv.image_url})` : "none",
-                                            backgroundColor: "#fef6e2",
+                                            backgroundColor: "var(--surface-2)",
                                             backgroundSize: "cover",
                                             backgroundPosition: "center",
                                             height: "170px",
@@ -739,8 +905,8 @@ function CustomerDashboard() {
                                         }}
                                     >
                                         {!srv.image_url && (
-                                            <div style={{ textAlign: "center", color: "#835b0a" }}>
-                                                <span style={{ fontSize: "42px" }}>{getCategoryIcon(srv.service_categories?.category_name)}</span>
+                                            <div style={{ textAlign: "center", color: "var(--text-2)" }}>
+                                                <span style={{ fontSize: "42px" }}><Icon name={getCategoryIcon(srv.service_categories?.category_name)} /></span>
                                                 <div style={{ fontSize: "11px", fontWeight: "700", marginTop: "4px" }}>
                                                     {srv.service_categories?.category_name || "Professional Service"}
                                                 </div>
@@ -750,14 +916,14 @@ function CustomerDashboard() {
                                             position: "absolute",
                                             top: "12px",
                                             left: "12px",
-                                            background: "rgba(255,255,255,0.92)",
+                                            background: "color-mix(in srgb, var(--surface) 92%, transparent)",
                                             padding: "4px 10px",
                                             borderRadius: "20px",
                                             fontSize: "12px",
                                             fontWeight: "700",
-                                            color: "#835b0a"
+                                            color: "var(--text-2)"
                                         }}>
-                                            ⏱ {srv.duration_minutes || 60} mins
+                                            <Icon name="Timer" /> {srv.duration_minutes || 60} mins
                                         </div>
                                     </div>
 
@@ -767,9 +933,9 @@ function CustomerDashboard() {
                                                 {srv.service_categories?.category_name || "GENERAL"}
                                             </span>
                                             <span className="verified-badge" style={{
-                                                background: srv.provider?.is_verified ? "#f0fdf4" : "#fefce8",
-                                                color: srv.provider?.is_verified ? "#15803d" : "#a16207",
-                                                border: srv.provider?.is_verified ? "1px solid #86efac" : "1px solid #fde047",
+                                                background: srv.provider?.is_verified ? "var(--success-bg)" : "var(--surface-2)",
+                                                color: srv.provider?.is_verified ? "var(--success)" : "var(--accent-text)",
+                                                border: srv.provider?.is_verified ? "1px solid var(--success-border)" : "1px solid var(--border)",
                                                 padding: "3px 8px",
                                                 borderRadius: "12px",
                                                 fontSize: "11px",
@@ -788,9 +954,9 @@ function CustomerDashboard() {
                                                 <button
                                                     onClick={() => handleOpenPortfolioModal(srv.provider_id, srv.provider?.full_name)}
                                                     style={{
-                                                        background: "#fff9eb",
-                                                        border: "1px solid #ebd08d",
-                                                        color: "#835b0a",
+                                                        background: "var(--surface-2)",
+                                                        border: "1px solid var(--border)",
+                                                        color: "var(--text-2)",
                                                         fontWeight: "700",
                                                         fontSize: "11px",
                                                         borderRadius: "12px",
@@ -799,14 +965,14 @@ function CustomerDashboard() {
                                                     }}
                                                     title="View Provider's Real Work Portfolio"
                                                 >
-                                                    🎨 Portfolio
+                                                    <Icon name="Palette" /> Portfolio
                                                 </button>
                                             )}
                                         </div>
 
                                         <p style={{
                                             fontSize: "13px",
-                                            color: "#6b6255",
+                                            color: "var(--text-2)",
                                             margin: "8px 0",
                                             lineHeight: "1.4",
                                             display: "-webkit-box",
@@ -818,24 +984,30 @@ function CustomerDashboard() {
                                         </p>
 
                                         <div className="service-rating" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "4px" }}>
-                                            <span>★ 4.9</span>
-                                            <span style={{ fontSize: "12px", color: "#8a7536", display: "inline-flex", alignItems: "center", gap: "4px" }} title="Service Coverage Area">
-                                                📍 {srv.service_areas_text || srv.location || "Local Service Area"}
+                                            <span title={srv.review_count ? `${srv.review_count} review${srv.review_count === 1 ? "" : "s"}` : "No reviews yet"}>
+                                                {srv.review_count ? <>★ {srv.avg_rating} <span style={{ color: "var(--text-3)", fontWeight: "500" }}>({srv.review_count})</span></> : <span style={{ color: "var(--text-3)" }}>☆ New</span>}
+                                            </span>
+                                            <span style={{ fontSize: "12px", color: "var(--text-3)", display: "inline-flex", alignItems: "center", gap: "4px" }} title="Service Coverage Area">
+                                                <Icon name="MapPin" /> {srv.service_areas_text || srv.location || "Local Service Area"}
                                             </span>
                                         </div>
-                                        {selectedLocationCity && (
-                                            <div style={{ fontSize: "11px", fontWeight: "700", color: "#15803d", margin: "2px 0 6px 0" }}>
+                                        {selectedLocationCity && (srv.intercity ? (
+                                            <div style={{ fontSize: "11px", fontWeight: "700", color: "var(--violet)", margin: "2px 0 6px 0" }} title="This provider is based elsewhere but takes inter-city jobs. They may send you a revised price.">
+                                                <Icon name="Truck" /> Travels to {selectedLocationCity}{srv.travel_fee > 0 ? ` · +₹${srv.travel_fee} travel fee` : ""}
+                                            </div>
+                                        ) : (
+                                            <div style={{ fontSize: "11px", fontWeight: "700", color: "var(--success)", margin: "2px 0 6px 0" }}>
                                                 ✓ Confirmed Coverage: {selectedLocationCity}
                                             </div>
-                                        )}
+                                        ))}
 
                                         <div className="service-bottom">
                                             <strong>₹{srv.price}</strong>
                                             <button
                                                 onClick={() => handleOpenBookModal(srv)}
                                                 style={{
-                                                    background: "linear-gradient(135deg, #e4a62b, #c98e1b)",
-                                                    color: "#fff",
+                                                    background: "var(--primary)",
+                                                    color: "var(--on-primary)",
                                                     border: "none",
                                                     padding: "9px 18px",
                                                     borderRadius: "10px",
@@ -852,16 +1024,20 @@ function CustomerDashboard() {
                         </div>
                     )}
                 </section>
+                </>
+                )}
 
+                {activeView === "requests" && (
+                <>
                 {/* ================================
                     FEATURE 5: CUSTOM SERVICE REQUESTS & PROPOSALS
                 ================================ */}
-                <section className="dashboard-section" style={{ background: "linear-gradient(180deg, #fffdf8 0%, #ffffff 100%)", border: "1px solid #ebd08d", borderRadius: "16px", padding: "24px", marginBottom: "30px" }}>
-                    <div className="section-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "12px" }}>
+                <section className="dashboard-section">
+                    <div className="section-header">
                         <div>
-                            <span className="section-label" style={{ color: "#c98e1b", fontWeight: "700", letterSpacing: "0.5px", fontSize: "12px" }}>CUSTOM SERVICE REQUESTS</span>
-                            <h2 style={{ margin: "4px 0 0 0", fontSize: "22px", color: "#1e293b" }}>My Custom Requirements & Proposals</h2>
-                            <p style={{ margin: "4px 0 0 0", fontSize: "13px", color: "#64748b" }}>
+                            <span className="section-label">CUSTOM SERVICE REQUESTS</span>
+                            <h2>My Custom Requirements & Proposals</h2>
+                            <p style={{ margin: "4px 0 0 0", fontSize: "13px", color: "var(--text-2)" }}>
                                 Need specialized help? Post a custom requirement and verified SkillNest providers will submit quotes.
                             </p>
                         </div>
@@ -869,51 +1045,51 @@ function CustomerDashboard() {
                             <button
                                 className="view-all-button"
                                 onClick={fetchMyCustomRequests}
-                                style={{ padding: "8px 14px", borderRadius: "8px", border: "1px solid #cbd5e1", background: "#f8fafc", cursor: "pointer", fontWeight: "600" }}
+                                style={{ padding: "8px 14px", borderRadius: "8px", border: "1px solid var(--info-border)", background: "var(--info-bg)", cursor: "pointer", fontWeight: "600" }}
                             >
                                 ↻ Refresh
                             </button>
                             <button
                                 onClick={() => setShowCustomRequestModal(true)}
                                 style={{
-                                    background: "linear-gradient(135deg, #e4a62b, #c98e1b)",
-                                    color: "#ffffff",
+                                    background: "var(--primary)",
+                                    color: "var(--on-primary)",
                                     border: "none",
                                     padding: "9px 18px",
                                     borderRadius: "10px",
                                     fontWeight: "700",
                                     cursor: "pointer",
-                                    boxShadow: "0 4px 12px rgba(201, 142, 27, 0.25)",
+                                    boxShadow: "0 4px 12px color-mix(in srgb, var(--accent) 25%, transparent)",
                                     display: "flex",
                                     alignItems: "center",
                                     gap: "6px"
                                 }}
                             >
-                                <span>➕ Post Custom Requirement</span>
+                                <span><Icon name="Plus" /> Post Custom Requirement</span>
                             </button>
                         </div>
                     </div>
 
                     {requestNotice && (
-                        <div style={{ padding: "12px 16px", background: "#f0fdf4", border: "1px solid #86efac", borderRadius: "8px", color: "#166534", marginBottom: "16px", fontWeight: "600", fontSize: "14px" }}>
+                        <div style={{ padding: "12px 16px", background: "var(--success-bg)", border: "1px solid var(--success-border)", borderRadius: "8px", color: "var(--success)", marginBottom: "16px", fontWeight: "600", fontSize: "14px" }}>
                             {requestNotice}
                         </div>
                     )}
 
                     {customRequestsLoading ? (
-                        <div style={{ textAlign: "center", padding: "30px", color: "#64748b" }}>Loading your custom requests...</div>
+                        <div style={{ textAlign: "center", padding: "30px", color: "var(--text-2)" }}>Loading your custom requests...</div>
                     ) : myCustomRequests.length === 0 ? (
-                        <div style={{ textAlign: "center", padding: "36px 20px", background: "#fafafa", borderRadius: "12px", border: "1px dashed #e2e8f0" }}>
-                            <div style={{ fontSize: "36px", marginBottom: "8px" }}>📋</div>
-                            <h3 style={{ margin: "0 0 6px 0", color: "#334155", fontSize: "16px" }}>No custom requests posted yet</h3>
-                            <p style={{ margin: "0 0 16px 0", color: "#64748b", fontSize: "13px", maxWidth: "450px", marginLeft: "auto", marginRight: "auto" }}>
+                        <div style={{ textAlign: "center", padding: "36px 20px", background: "var(--surface)", borderRadius: "12px", border: "1px dashed var(--info-border)" }}>
+                            <div style={{ fontSize: "36px", marginBottom: "8px" }}><Icon name="ClipboardList" /></div>
+                            <h3 style={{ margin: "0 0 6px 0", color: "var(--text-2)", fontSize: "16px" }}>No custom requests posted yet</h3>
+                            <p style={{ margin: "0 0 16px 0", color: "var(--text-2)", fontSize: "13px", maxWidth: "450px", marginLeft: "auto", marginRight: "auto" }}>
                                 Can't find an exact match among standard services? Post your unique requirements and receive custom quotes directly from top providers.
                             </p>
                             <button
                                 onClick={() => setShowCustomRequestModal(true)}
                                 style={{
-                                    background: "linear-gradient(135deg, #e4a62b, #c98e1b)",
-                                    color: "#ffffff",
+                                    background: "var(--primary)",
+                                    color: "var(--on-primary)",
                                     border: "none",
                                     padding: "9px 20px",
                                     borderRadius: "8px",
@@ -930,17 +1106,17 @@ function CustomerDashboard() {
                                 <div
                                     key={req.id}
                                     style={{
-                                        border: "1px solid #e2e8f0",
+                                        border: "1px solid var(--info-border)",
                                         borderRadius: "12px",
                                         padding: "18px",
-                                        background: "#ffffff",
-                                        boxShadow: "0 1px 3px rgba(0,0,0,0.04)"
+                                        background: "var(--surface)",
+                                        boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)"
                                     }}
                                 >
                                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "10px" }}>
                                         <div>
                                             <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
-                                                <h3 style={{ margin: 0, fontSize: "17px", color: "#0f172a" }}>{req.title}</h3>
+                                                <h3 style={{ margin: 0, fontSize: "17px", color: "var(--text)" }}>{req.title}</h3>
                                                 <span
                                                     style={{
                                                         fontSize: "11px",
@@ -948,40 +1124,40 @@ function CustomerDashboard() {
                                                         borderRadius: "12px",
                                                         fontWeight: "700",
                                                         textTransform: "uppercase",
-                                                        background: req.status === "open" ? "#dbeafe" : req.status === "accepted" ? "#dcfce7" : "#f1f5f9",
-                                                        color: req.status === "open" ? "#1d4ed8" : req.status === "accepted" ? "#15803d" : "#475569"
+                                                        background: req.status === "open" ? "var(--info-bg)" : req.status === "accepted" ? "var(--success-bg)" : "var(--info-bg)",
+                                                        color: req.status === "open" ? "var(--info)" : req.status === "accepted" ? "var(--success)" : "var(--text-2)"
                                                     }}
                                                 >
                                                     {req.status}
                                                 </span>
                                             </div>
-                                            <p style={{ margin: "4px 0 10px 0", color: "#475569", fontSize: "13.5px", lineHeight: "1.5" }}>
+                                            <p style={{ margin: "4px 0 10px 0", color: "var(--text-2)", fontSize: "13.5px", lineHeight: "1.5" }}>
                                                 {req.description}
                                             </p>
-                                            <div style={{ display: "flex", gap: "14px", fontSize: "12.5px", color: "#64748b", flexWrap: "wrap" }}>
-                                                <span>🏷️ <strong>Category:</strong> {req.category_name || "General"}</span>
-                                                <span>💰 <strong>Budget:</strong> {req.budget_max ? `Up to ₹${req.budget_max}` : "Flexible"}</span>
-                                                {req.preferred_date && <span>📅 <strong>Target Date:</strong> {req.preferred_date}</span>}
-                                                <span>⏰ <strong>Posted:</strong> {new Date(req.created_at).toLocaleDateString()}</span>
+                                            <div style={{ display: "flex", gap: "14px", fontSize: "12.5px", color: "var(--text-2)", flexWrap: "wrap" }}>
+                                                <span><Icon name="Tag" /> <strong>Category:</strong> {req.category_name || "General"}</span>
+                                                <span><Icon name="Wallet" /> <strong>Budget:</strong> {req.budget_max ? `Up to ₹${req.budget_max}` : "Flexible"}</span>
+                                                {req.preferred_date && <span><Icon name="Calendar" /> <strong>Target Date:</strong> {req.preferred_date}</span>}
+                                                <span><Icon name="AlarmClock" /> <strong>Posted:</strong> {new Date(req.created_at).toLocaleDateString()}</span>
                                             </div>
                                         </div>
                                     </div>
 
                                     {/* Received Quotes / Proposals */}
-                                    <div style={{ marginTop: "14px", borderTop: "1px dashed #e2e8f0", paddingTop: "12px" }}>
+                                    <div style={{ marginTop: "14px", borderTop: "1px dashed var(--info-border)", paddingTop: "12px" }}>
                                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-                                            <span style={{ fontSize: "13px", fontWeight: "700", color: "#334155" }}>
-                                                💬 Provider Proposals ({req.responses ? req.responses.length : 0})
+                                            <span style={{ fontSize: "13px", fontWeight: "700", color: "var(--text-2)" }}>
+                                                <Icon name="MessageCircle" /> Provider Proposals ({req.responses ? req.responses.length : 0})
                                             </span>
-                                            {req.status === "open" && req.responses && req.responses.length > 0 && (
-                                                <span style={{ fontSize: "12px", color: "#16a34a", fontWeight: "600" }}>
+                                            {isAcceptingQuotes(req.status) && req.responses && req.responses.length > 0 && (
+                                                <span style={{ fontSize: "12px", color: "var(--success)", fontWeight: "600" }}>
                                                     Quotes available for review
                                                 </span>
                                             )}
                                         </div>
 
                                         {(!req.responses || req.responses.length === 0) ? (
-                                            <p style={{ margin: 0, fontSize: "12.5px", color: "#94a3b8", fontStyle: "italic" }}>
+                                            <p style={{ margin: 0, fontSize: "12.5px", color: "var(--text-3)", fontStyle: "italic" }}>
                                                 Waiting for providers to review and submit quotes...
                                             </p>
                                         ) : (
@@ -996,33 +1172,33 @@ function CustomerDashboard() {
                                                                 justifyContent: "space-between",
                                                                 alignItems: "center",
                                                                 padding: "12px 14px",
-                                                                background: isSelected ? "#f0fdf4" : "#f8fafc",
+                                                                background: isSelected ? "var(--success-bg)" : "var(--info-bg)",
                                                                 borderRadius: "8px",
-                                                                border: isSelected ? "1px solid #86efac" : "1px solid #e2e8f0",
+                                                                border: isSelected ? "1px solid var(--success-border)" : "1px solid var(--info-border)",
                                                                 flexWrap: "wrap",
                                                                 gap: "10px"
                                                             }}
                                                         >
                                                             <div style={{ flex: 1, minWidth: "200px" }}>
                                                                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                                                                    <strong style={{ color: "#1e293b", fontSize: "13.5px" }}>
+                                                                    <strong style={{ color: "var(--info)", fontSize: "13.5px" }}>
                                                                         {resp.provider_name || "SkillNest Partner"}
                                                                     </strong>
-                                                                    <span style={{ fontSize: "14px", fontWeight: "800", color: "#c98e1b" }}>
+                                                                    <span style={{ fontSize: "14px", fontWeight: "700", color: "var(--accent-text)" }}>
                                                                         ₹{resp.quote_price}
                                                                     </span>
                                                                     {resp.turnaround_days && (
-                                                                        <span style={{ fontSize: "11px", color: "#64748b", background: "#e2e8f0", padding: "2px 6px", borderRadius: "4px" }}>
-                                                                            ⏳ {resp.turnaround_days} days
+                                                                        <span style={{ fontSize: "11px", color: "var(--text-2)", background: "var(--info-bg)", padding: "2px 6px", borderRadius: "4px" }}>
+                                                                            <Icon name="Hourglass" /> {resp.turnaround_days} days
                                                                         </span>
                                                                     )}
                                                                     {isSelected && (
-                                                                        <span style={{ fontSize: "11px", color: "#15803d", fontWeight: "700", background: "#dcfce7", padding: "2px 6px", borderRadius: "4px" }}>
+                                                                        <span style={{ fontSize: "11px", color: "var(--success)", fontWeight: "700", background: "var(--success-bg)", padding: "2px 6px", borderRadius: "4px" }}>
                                                                             ✓ ACCEPTED & BOOKED
                                                                         </span>
                                                                     )}
                                                                 </div>
-                                                                <p style={{ margin: "4px 0 0 0", fontSize: "12.5px", color: "#475569" }}>
+                                                                <p style={{ margin: "4px 0 0 0", fontSize: "12.5px", color: "var(--text-2)" }}>
                                                                     "{resp.proposal_message}"
                                                                 </p>
                                                             </div>
@@ -1033,17 +1209,17 @@ function CustomerDashboard() {
                                                                     style={{
                                                                         padding: "6px 12px",
                                                                         borderRadius: "6px",
-                                                                        border: "1px solid #cbd5e1",
-                                                                        background: "#ffffff",
+                                                                        border: "1px solid var(--info-border)",
+                                                                        background: "var(--surface)",
                                                                         fontSize: "12px",
                                                                         fontWeight: "600",
                                                                         cursor: "pointer",
-                                                                        color: "#475569"
+                                                                        color: "var(--text-2)"
                                                                     }}
                                                                 >
-                                                                    🎨 View Portfolio
+                                                                    <Icon name="Palette" /> View Portfolio
                                                                 </button>
-                                                                {req.status === "open" && (
+                                                                {isAcceptingQuotes(req.status) && (
                                                                     <button
                                                                         onClick={() => handleAcceptQuote(req.id, resp.id)}
                                                                         disabled={acceptingQuoteId === resp.id}
@@ -1051,8 +1227,8 @@ function CustomerDashboard() {
                                                                             padding: "7px 14px",
                                                                             borderRadius: "6px",
                                                                             border: "none",
-                                                                            background: "linear-gradient(135deg, #10b981, #059669)",
-                                                                            color: "#ffffff",
+                                                                            background: "var(--success)",
+                                                                            color: "var(--on-primary)",
                                                                             fontSize: "12.5px",
                                                                             fontWeight: "700",
                                                                             cursor: acceptingQuoteId === resp.id ? "not-allowed" : "pointer"
@@ -1073,7 +1249,11 @@ function CustomerDashboard() {
                         </div>
                     )}
                 </section>
+                </>
+                )}
 
+                {activeView === "bookings" && (
+                <>
                 {/* ================================
                     MEMBER 3: MY BOOKINGS
                 ================================ */}
@@ -1097,9 +1277,9 @@ function CustomerDashboard() {
                                 style={{
                                     padding: "8px 16px",
                                     borderRadius: "20px",
-                                    border: bookingFilterTab === tab ? "2px solid #c98e1b" : "1px solid #ebd08d",
-                                    background: bookingFilterTab === tab ? "#c98e1b" : "#ffffff",
-                                    color: bookingFilterTab === tab ? "#ffffff" : "#68501e",
+                                    border: bookingFilterTab === tab ? "2px solid var(--accent)" : "1px solid var(--border)",
+                                    background: bookingFilterTab === tab ? "var(--primary)" : "var(--surface)",
+                                    color: bookingFilterTab === tab ? "var(--on-primary)" : "var(--text-2)",
                                     fontWeight: "700",
                                     fontSize: "13px",
                                     cursor: "pointer",
@@ -1112,20 +1292,20 @@ function CustomerDashboard() {
                     </div>
 
                     {bookingsLoading ? (
-                        <div style={{ textAlign: "center", padding: "30px 0", color: "#8a7536" }}>
+                        <div style={{ textAlign: "center", padding: "30px 0", color: "var(--text-3)" }}>
                             Loading your bookings...
                         </div>
                     ) : filteredBookings.length === 0 ? (
                         <div style={{
                             textAlign: "center",
                             padding: "40px 20px",
-                            background: "#ffffff",
+                            background: "var(--surface)",
                             borderRadius: "16px",
-                            border: "1px dashed #ebd08d"
+                            border: "1px dashed var(--border)"
                         }}>
-                            <span style={{ fontSize: "32px" }}>📅</span>
-                            <h3 style={{ marginTop: "10px", color: "#382d12" }}>No {bookingFilterTab} bookings yet</h3>
-                            <p style={{ color: "#7a6b47", fontSize: "14px" }}>
+                            <span style={{ fontSize: "32px" }}><Icon name="Calendar" /></span>
+                            <h3 style={{ marginTop: "10px", color: "var(--text)" }}>No {bookingFilterTab} bookings yet</h3>
+                            <p style={{ color: "var(--text-3)", fontSize: "14px" }}>
                                 Explore our verified services above and schedule your first appointment!
                             </p>
                         </div>
@@ -1142,16 +1322,16 @@ function CustomerDashboard() {
                                     <div
                                         key={bk.booking_id}
                                         style={{
-                                            background: "#ffffff",
+                                            background: "var(--surface)",
                                             borderRadius: "16px",
                                             padding: "20px",
-                                            border: "1px solid #f1e0a8",
+                                            border: "1px solid var(--border)",
                                             display: "flex",
                                             alignItems: "center",
                                             justifyContent: "space-between",
                                             flexWrap: "wrap",
                                             gap: "16px",
-                                            boxShadow: "0 4px 15px rgba(201, 142, 27, 0.05)"
+                                            boxShadow: "0 4px 15px color-mix(in srgb, var(--accent) 5%, transparent)"
                                         }}
                                     >
                                         <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
@@ -1159,39 +1339,67 @@ function CustomerDashboard() {
                                                 width: "52px",
                                                 height: "52px",
                                                 borderRadius: "14px",
-                                                background: "#fff6de",
+                                                background: "var(--surface-2)",
                                                 display: "flex",
                                                 alignItems: "center",
                                                 justifyContent: "center",
                                                 fontSize: "24px"
                                             }}>
-                                                {getCategoryIcon(bk.services?.service_categories?.category_name)}
+                                                <Icon name={getCategoryIcon(bk.services?.service_categories?.category_name)} />
                                             </div>
 
                                             <div>
                                                 <span style={{
                                                     fontSize: "11px",
-                                                    fontWeight: "800",
-                                                    color: "#c98e1b",
+                                                    fontWeight: "700",
+                                                    color: "var(--accent-text)",
                                                     textTransform: "uppercase"
                                                 }}>
                                                     {bk.services?.service_categories?.category_name || "SERVICE"}
                                                 </span>
-                                                <h3 style={{ margin: "2px 0 4px 0", fontSize: "17px", color: "#24202b" }}>
+                                                <h3 style={{ margin: "2px 0 4px 0", fontSize: "17px", color: "var(--text)" }}>
                                                     {bk.services?.service_name || "Service Booking"}
                                                 </h3>
-                                                <p style={{ margin: 0, fontSize: "13px", color: "#7a6b47" }}>
-                                                    Provider: <strong>{bk.provider?.full_name || "SkillNest Provider"}</strong> · 📅 {bk.booking_date} at {bk.booking_time}
+                                                <p style={{ margin: 0, fontSize: "13px", color: "var(--text-3)" }}>
+                                                    Provider: <strong>{bk.provider?.full_name || "SkillNest Provider"}</strong> · <Icon name="Calendar" /> {bk.booking_date} at {bk.booking_time}
                                                 </p>
-                                                <p style={{ margin: "4px 0 0 0", fontSize: "12px", color: "#8a7536" }}>
-                                                    📍 {bk.address}
+                                                <p style={{ margin: "4px 0 0 0", fontSize: "12px", color: "var(--text-3)" }}>
+                                                    <Icon name="MapPin" /> {bk.address}
                                                 </p>
+                                                {bk.is_intercity && bk.requote_status !== "pending_customer" && (
+                                                    <p style={{ margin: "4px 0 0 0", fontSize: "12px", fontWeight: "700", color: "var(--violet)" }}>
+                                                        <Icon name="Truck" /> Inter-city booking{Number(bk.travel_fee) > 0 ? ` · includes ₹${bk.travel_fee} travel fee` : ""}
+                                                        {bk.requote_status === "accepted" && " · revised price accepted"}
+                                                    </p>
+                                                )}
+                                                {bk.requote_status === "pending_customer" && (
+                                                    <div style={{ marginTop: "8px", padding: "10px 12px", background: "var(--violet-bg)", border: "1px solid var(--violet-border)", borderRadius: "10px" }}>
+                                                        <div style={{ fontSize: "13px", color: "var(--violet)" }}>
+                                                            <Icon name="Truck" /> The provider asks <strong>₹{bk.requoted_amount}</strong> instead of ₹{bk.total_amount} to travel to you.
+                                                            {bk.requote_note && <span style={{ display: "block", fontStyle: "italic", marginTop: "2px" }}>"{bk.requote_note}"</span>}
+                                                        </div>
+                                                        <div style={{ display: "flex", gap: "6px", marginTop: "8px" }}>
+                                                            <button
+                                                                onClick={() => handleRespondToRequote(bk, true)}
+                                                                style={{ padding: "6px 12px", background: "var(--violet)", color: "var(--on-primary)", border: "none", borderRadius: "8px", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}
+                                                            >
+                                                                Accept ₹{bk.requoted_amount}
+                                                            </button>
+                                                            <button
+                                                                onClick={() => handleRespondToRequote(bk, false)}
+                                                                style={{ padding: "6px 12px", background: "var(--surface)", color: "var(--danger)", border: "1px solid var(--danger-border)", borderRadius: "8px", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}
+                                                            >
+                                                                Decline & cancel
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                )}
                                             </div>
                                         </div>
 
                                         <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
                                             <div style={{ textAlign: "right" }}>
-                                                <strong style={{ fontSize: "18px", color: "#382d12" }}>
+                                                <strong style={{ fontSize: "18px", color: "var(--text)" }}>
                                                     ₹{bk.total_amount}
                                                 </strong>
                                                 <div style={{ marginTop: "4px", display: "flex", gap: "6px", justifyContent: "flex-end" }}>
@@ -1199,16 +1407,16 @@ function CustomerDashboard() {
                                                         padding: "4px 10px",
                                                         borderRadius: "20px",
                                                         fontSize: "11px",
-                                                        fontWeight: "800",
+                                                        fontWeight: "700",
                                                         textTransform: "uppercase",
                                                         background:
-                                                            isPending ? "#fff4cc" :
-                                                            isAccepted ? "#dcf4ff" :
-                                                            isCompleted ? "#e1faea" : "#ffe6e6",
+                                                            isPending ? "var(--accent-soft)" :
+                                                            isAccepted ? "var(--info-bg)" :
+                                                            isCompleted ? "var(--success-bg)" : "var(--danger-bg)",
                                                         color:
-                                                            isPending ? "#916a00" :
-                                                            isAccepted ? "#006c99" :
-                                                            isCompleted ? "#107c39" : "#c41c1c"
+                                                            isPending ? "var(--text-2)" :
+                                                            isAccepted ? "var(--info)" :
+                                                            isCompleted ? "var(--success)" : "var(--danger)"
                                                     }}>
                                                         {status}
                                                     </span>
@@ -1223,11 +1431,11 @@ function CustomerDashboard() {
                                                                 padding: "4px 10px",
                                                                 borderRadius: "20px",
                                                                 fontSize: "11px",
-                                                                fontWeight: "800",
+                                                                fontWeight: "700",
                                                                 textTransform: "uppercase",
-                                                                background: isPaid ? "#e1faea" : isFailed ? "#ffebeb" : "#fff8e6",
-                                                                color: isPaid ? "#107c39" : isFailed ? "#c41c1c" : "#835b0a",
-                                                                border: isPaid ? "1px solid #b7ebd0" : "1px solid #ebd08d"
+                                                                background: isPaid ? "var(--success-bg)" : isFailed ? "var(--danger-bg)" : "var(--surface-2)",
+                                                                color: isPaid ? "var(--success)" : isFailed ? "var(--danger)" : "var(--text-2)",
+                                                                border: isPaid ? "1px solid var(--success-border)" : "1px solid var(--border)"
                                                             }}>
                                                                 {isPaid ? "✓ Paid" : isFailed ? "✕ Pay Failed" : "Unpaid"}
                                                             </span>
@@ -1241,23 +1449,23 @@ function CustomerDashboard() {
                                                 {(() => {
                                                     const p = paymentsMap[bk.booking_id];
                                                     const isPaid = p && p.payment_status === "success";
-                                                    if (!isPaid && !isCancelled) {
+                                                    if (!isPaid && !isCancelled && bk.requote_status !== "pending_customer") {
                                                         return (
                                                             <button
                                                                 onClick={() => setPaymentModalBooking(bk)}
                                                                 style={{
                                                                     padding: "8px 14px",
-                                                                    background: "linear-gradient(135deg, #c98e1b, #a7700c)",
+                                                                    background: "var(--primary)",
                                                                     border: "none",
                                                                     borderRadius: "8px",
                                                                     fontWeight: "700",
                                                                     fontSize: "13px",
-                                                                    color: "#ffffff",
+                                                                    color: "var(--on-primary)",
                                                                     cursor: "pointer",
-                                                                    boxShadow: "0 2px 6px rgba(201,142,27,0.3)"
+                                                                    boxShadow: "0 2px 6px color-mix(in srgb, var(--accent) 30%, transparent)"
                                                                 }}
                                                             >
-                                                                💳 Pay Now
+                                                                <Icon name="CreditCard" /> Pay Now
                                                             </button>
                                                         );
                                                     }
@@ -1267,12 +1475,12 @@ function CustomerDashboard() {
                                                                 onClick={() => navigate(`/payment/${bk.booking_id}`)}
                                                                 style={{
                                                                     padding: "8px 12px",
-                                                                    background: "#e1faea",
-                                                                    border: "1px solid #b7ebd0",
+                                                                    background: "var(--success-bg)",
+                                                                    border: "1px solid var(--success-border)",
                                                                     borderRadius: "8px",
                                                                     fontWeight: "700",
                                                                     fontSize: "12px",
-                                                                    color: "#107c39",
+                                                                    color: "var(--success)",
                                                                     cursor: "pointer"
                                                                 }}
                                                             >
@@ -1283,16 +1491,60 @@ function CustomerDashboard() {
                                                     return null;
                                                 })()}
 
+                                                {!isCancelled && (
+                                                    <button
+                                                        onClick={() => setChatBooking(bk)}
+                                                        style={{
+                                                            position: "relative",
+                                                            padding: "8px 12px",
+                                                            background: "var(--surface)",
+                                                            border: "1px solid var(--border)",
+                                                            borderRadius: "8px",
+                                                            fontWeight: "700",
+                                                            fontSize: "12px",
+                                                            color: "var(--text-2)",
+                                                            cursor: "pointer"
+                                                        }}
+                                                    >
+                                                        <Icon name="MessageCircle" /> Message
+                                                        {unreadByBooking[bk.booking_id] > 0 && (
+                                                            <span style={unreadBadgeStyle}>{unreadByBooking[bk.booking_id]}</span>
+                                                        )}
+                                                    </button>
+                                                )}
+
+                                                {isCompleted && (bk.review ? (
+                                                    <span style={{ fontSize: "12px", fontWeight: "700", color: "var(--success)" }} title={bk.review.review_text || ""}>
+                                                        You rated {bk.review.rating}★
+                                                    </span>
+                                                ) : (
+                                                    <button
+                                                        onClick={() => setReviewBooking(bk)}
+                                                        style={{
+                                                            padding: "8px 12px",
+                                                            background: "var(--accent-soft)",
+                                                            border: "1px solid var(--border)",
+                                                            borderRadius: "8px",
+                                                            fontWeight: "700",
+                                                            fontSize: "12px",
+                                                            color: "var(--text-2)",
+                                                            cursor: "pointer"
+                                                        }}
+                                                    >
+                                                        ★ Rate
+                                                    </button>
+                                                ))}
+
                                                 <button
                                                     onClick={() => setSelectedBookingDetails(bk)}
                                                     style={{
                                                         padding: "8px 14px",
-                                                        background: "#fff6de",
-                                                        border: "1px solid #ebd08d",
+                                                        background: "var(--surface-2)",
+                                                        border: "1px solid var(--border)",
                                                         borderRadius: "8px",
                                                         fontWeight: "600",
                                                         fontSize: "13px",
-                                                        color: "#835b0a",
+                                                        color: "var(--text-2)",
                                                         cursor: "pointer"
                                                     }}
                                                 >
@@ -1304,12 +1556,12 @@ function CustomerDashboard() {
                                                         onClick={() => handleCancelBooking(bk.booking_id)}
                                                         style={{
                                                             padding: "8px 14px",
-                                                            background: "#ffebeb",
-                                                            border: "1px solid #ffcccc",
+                                                            background: "var(--danger-bg)",
+                                                            border: "1px solid var(--danger-border)",
                                                             borderRadius: "8px",
                                                             fontWeight: "600",
                                                             fontSize: "13px",
-                                                            color: "#c41c1c",
+                                                            color: "var(--danger)",
                                                             cursor: "pointer"
                                                         }}
                                                     >
@@ -1324,34 +1576,11 @@ function CustomerDashboard() {
                         </div>
                     )}
                 </section>
+                </>
+                )}
 
                 {/* QUICK STATS */}
-                <section className="quick-stats">
-                    <div className="stat-card">
-                        <div className="stat-icon">🌟</div>
-                        <div className="stat-info">
-                            <strong>{services.length}</strong>
-                            <span>Live Services</span>
-                        </div>
-                    </div>
-
-                    <div className="stat-card">
-                        <div className="stat-icon">📅</div>
-                        <div className="stat-info">
-                            <strong>{bookings.filter(b => b.status === "pending" || b.status === "accepted").length}</strong>
-                            <span>Active Bookings</span>
-                        </div>
-                    </div>
-
-                    <div className="stat-card">
-                        <div className="stat-icon">✓</div>
-                        <div className="stat-info">
-                            <strong>{bookings.filter(b => b.status === "completed").length}</strong>
-                            <span>Completed Tasks</span>
-                        </div>
-                    </div>
-                </section>
-            </main>
+            </PageContainer>
 
             {/* FOOTER */}
             <footer className="dashboard-footer">
@@ -1369,8 +1598,8 @@ function CustomerDashboard() {
                     left: 0,
                     width: "100vw",
                     height: "100vh",
-                    background: "rgba(35, 27, 8, 0.45)",
-                    backdropFilter: "blur(4px)",
+                    background: "rgba(0, 0, 0, 0.55)",
+                    backdropFilter: "blur(6px)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
@@ -1378,13 +1607,13 @@ function CustomerDashboard() {
                     padding: "20px"
                 }}>
                     <div style={{
-                        background: "#ffffff",
-                        borderRadius: "20px",
+                        background: "var(--surface)",
+                        borderRadius: "16px",
                         padding: "30px",
                         maxWidth: "500px",
                         width: "100%",
                         boxShadow: "0 20px 40px rgba(0, 0, 0, 0.2)",
-                        border: "1px solid #f1e0a8",
+                        border: "1px solid var(--border)",
                         position: "relative"
                     }}>
                         <button
@@ -1398,41 +1627,41 @@ function CustomerDashboard() {
                                 border: "none",
                                 fontSize: "18px",
                                 cursor: "pointer",
-                                color: "#8a7536"
+                                color: "var(--text-3)"
                             }}
                         >
                             ✕
                         </button>
 
-                        <span style={{ fontSize: "11px", fontWeight: "800", color: "#c98e1b", textTransform: "uppercase" }}>
+                        <span style={{ fontSize: "11px", fontWeight: "700", color: "var(--accent-text)", textTransform: "uppercase" }}>
                             SCHEDULE SERVICE APPOINTMENT
                         </span>
-                        <h2 style={{ margin: "4px 0 16px 0", color: "#24202b" }}>
+                        <h2 style={{ margin: "4px 0 16px 0", color: "var(--text)" }}>
                             Book {bookingModalService.service_name}
                         </h2>
 
                         <div style={{
-                            background: "#fffaf0",
+                            background: "var(--surface-2)",
                             padding: "14px",
                             borderRadius: "12px",
-                            border: "1px solid #ebd08d",
+                            border: "1px solid var(--border)",
                             marginBottom: "18px"
                         }}>
                             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
-                                <span style={{ fontSize: "13px", color: "#68501e" }}>Provider:</span>
-                                <strong style={{ fontSize: "13px", color: "#24202b" }}>
+                                <span style={{ fontSize: "13px", color: "var(--text-2)" }}>Provider:</span>
+                                <strong style={{ fontSize: "13px", color: "var(--text)" }}>
                                     {bookingModalService.provider?.full_name || "SkillNest Pro"}
                                 </strong>
                             </div>
                             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
-                                <span style={{ fontSize: "13px", color: "#68501e" }}>Service Fee:</span>
-                                <strong style={{ fontSize: "14px", color: "#c98e1b" }}>
+                                <span style={{ fontSize: "13px", color: "var(--text-2)" }}>Service Fee:</span>
+                                <strong style={{ fontSize: "14px", color: "var(--accent-text)" }}>
                                     ₹{bookingModalService.price}
                                 </strong>
                             </div>
                             <div style={{ display: "flex", justifyContent: "space-between" }}>
-                                <span style={{ fontSize: "13px", color: "#68501e" }}>Estimated Duration:</span>
-                                <span style={{ fontSize: "13px", color: "#24202b" }}>
+                                <span style={{ fontSize: "13px", color: "var(--text-2)" }}>Estimated Duration:</span>
+                                <span style={{ fontSize: "13px", color: "var(--text)" }}>
                                     {bookingModalService.duration_minutes || 60} minutes
                                 </span>
                             </div>
@@ -1441,10 +1670,10 @@ function CustomerDashboard() {
                         {bookingError && (
                             <div style={{
                                 padding: "10px 14px",
-                                background: "#ffebeb",
-                                border: "1px solid #ffb3b3",
+                                background: "var(--danger-bg)",
+                                border: "1px solid var(--danger-border)",
                                 borderRadius: "8px",
-                                color: "#c41c1c",
+                                color: "var(--danger)",
                                 fontSize: "13px",
                                 marginBottom: "16px"
                             }}>
@@ -1455,10 +1684,10 @@ function CustomerDashboard() {
                         {bookingSuccess && (
                             <div style={{
                                 padding: "10px 14px",
-                                background: "#e1faea",
-                                border: "1px solid #a3e9be",
+                                background: "var(--success-bg)",
+                                border: "1px solid var(--success-border)",
                                 borderRadius: "8px",
-                                color: "#107c39",
+                                color: "var(--success)",
                                 fontSize: "13px",
                                 marginBottom: "16px",
                                 fontWeight: "700"
@@ -1469,7 +1698,7 @@ function CustomerDashboard() {
 
                         <form onSubmit={handleConfirmBooking}>
                             <div style={{ marginBottom: "14px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                     Appointment Date *
                                 </label>
                                 <input
@@ -1482,72 +1711,102 @@ function CustomerDashboard() {
                                         width: "100%",
                                         padding: "10px 14px",
                                         borderRadius: "10px",
-                                        border: "1px solid #ebd08d",
+                                        border: "1px solid var(--border)",
                                         fontSize: "14px",
                                         outline: "none"
                                     }}
                                 />
                             </div>
 
+                            {bookingModalService?.intercity && (
+                                <div style={{ marginBottom: "14px", padding: "10px 12px", background: "var(--violet-bg)", border: "1px solid var(--violet-border)", borderRadius: "10px", fontSize: "12px", color: "var(--violet)", lineHeight: 1.5 }}>
+                                    <Icon name="Truck" /> <strong>Inter-city request.</strong> This provider is based outside your city
+                                    {bookingModalService.travel_fee > 0 ? <> and adds a <strong>₹{bookingModalService.travel_fee}</strong> travel fee</> : ""}.
+                                    They can accept, send you a revised price to approve, or decline.
+                                </div>
+                            )}
+
                             <div style={{ marginBottom: "14px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
-                                    Preferred Time Slot *
+                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
+                                    Available Time Slots *
                                 </label>
-                                <select
-                                    value={bookingTime}
-                                    onChange={(e) => setBookingTime(e.target.value)}
-                                    style={{
-                                        width: "100%",
-                                        padding: "10px 14px",
-                                        borderRadius: "10px",
-                                        border: "1px solid #ebd08d",
-                                        fontSize: "14px",
-                                        outline: "none"
-                                    }}
-                                >
-                                    <option value="09:00 AM">09:00 AM - 11:00 AM (Morning)</option>
-                                    <option value="11:30 AM">11:30 AM - 01:30 PM (Midday)</option>
-                                    <option value="02:00 PM">02:00 PM - 04:00 PM (Afternoon)</option>
-                                    <option value="04:30 PM">04:30 PM - 06:30 PM (Evening)</option>
-                                    <option value="07:00 PM">07:00 PM - 09:00 PM (Night)</option>
-                                </select>
+                                {slotsLoading ? (
+                                    <div style={{ fontSize: "13px", color: "var(--text-3)", padding: "8px 0" }}>Checking the provider's availability...</div>
+                                ) : slotInfo?.closed_reason ? (
+                                    <div style={{ fontSize: "13px", color: "var(--danger)", background: "var(--danger-bg)", borderRadius: "8px", padding: "10px 12px" }}>
+                                        {slotInfo.closed_reason} Please choose another date.
+                                    </div>
+                                ) : slotInfo?.slots?.some((sl) => sl.available) ? (
+                                    <>
+                                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(72px, 1fr))", gap: "6px" }}>
+                                            {slotInfo.slots.map((sl) => (
+                                                <button
+                                                    key={sl.time}
+                                                    type="button"
+                                                    disabled={!sl.available}
+                                                    onClick={() => setBookingTime(sl.time)}
+                                                    style={{
+                                                        padding: "8px 0",
+                                                        borderRadius: "8px",
+                                                        fontSize: "13px",
+                                                        fontWeight: "700",
+                                                        border: bookingTime === sl.time ? "2px solid var(--accent)" : "1px solid var(--border)",
+                                                        background: bookingTime === sl.time ? "var(--accent-soft)" : sl.available ? "var(--surface)" : "var(--surface-2)",
+                                                        color: sl.available ? "var(--text)" : "var(--text-3)",
+                                                        textDecoration: sl.available ? "none" : "line-through",
+                                                        cursor: sl.available ? "pointer" : "not-allowed"
+                                                    }}
+                                                >
+                                                    {sl.time}
+                                                </button>
+                                            ))}
+                                        </div>
+                                        <div style={{ fontSize: "11px", color: "var(--text-3)", marginTop: "6px" }}>
+                                            Working hours {slotInfo.working_hours} · each visit takes about {slotInfo.duration_minutes} min · crossed-out times are taken
+                                        </div>
+                                    </>
+                                ) : (
+                                    <div style={{ fontSize: "13px", color: "var(--danger)", background: "var(--danger-bg)", borderRadius: "8px", padding: "10px 12px" }}>
+                                        No free times left on this date. Please choose another date.
+                                    </div>
+                                )}
                             </div>
 
                             {/* FEATURE 1: Booking Location Selection */}
                             <div style={{
                                 marginBottom: "20px",
                                 padding: "14px",
-                                background: "#fefbf3",
-                                border: "1px solid #ebd08d",
+                                background: "var(--surface-2)",
+                                border: "1px solid var(--border)",
                                 borderRadius: "12px"
                             }}>
                                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px", flexWrap: "wrap", gap: "6px" }}>
-                                    <label style={{ fontSize: "12px", fontWeight: "800", color: "#835b0a", textTransform: "uppercase" }}>
-                                        📍 Service Delivery Location
+                                    <label style={{ fontSize: "12px", fontWeight: "700", color: "var(--text-2)", textTransform: "uppercase" }}>
+                                        <Icon name="MapPin" /> Service Delivery Location
                                     </label>
-                                    <span style={{ fontSize: "11px", color: "#7a6b47", background: "#fef3c7", padding: "2px 8px", borderRadius: "10px" }} title="Provider Coverage">
+                                    <span style={{ fontSize: "11px", color: "var(--text-3)", background: "var(--accent-soft)", padding: "2px 8px", borderRadius: "10px" }} title="Provider Coverage">
                                         Coverage: {bookingModalService.service_areas_text || bookingModalService.location || "Local Service Area"}
                                     </span>
                                 </div>
 
                                 <div style={{ display: "flex", gap: "16px", marginBottom: "12px", flexWrap: "wrap" }}>
-                                    <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", cursor: "pointer", fontWeight: "600", color: "#382d12" }}>
+                                    <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", cursor: "pointer", fontWeight: "600", color: "var(--text)" }}>
                                         <input
                                             type="radio"
                                             name="bookingLocType"
                                             checked={bookingUseProfileLocation}
                                             onChange={() => setBookingUseProfileLocation(true)}
-                                            style={{ accentColor: "#c98e1b" }}
+                                            style={{ accentColor: "var(--accent)" }}
                                         />
                                         Profile Location ({user?.city || selectedLocationCity || "Saved Profile"})
                                     </label>
-                                    <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", cursor: "pointer", fontWeight: "600", color: "#382d12" }}>
+                                    <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", cursor: "pointer", fontWeight: "600", color: "var(--text)" }}>
                                         <input
                                             type="radio"
                                             name="bookingLocType"
                                             checked={!bookingUseProfileLocation}
                                             onChange={() => setBookingUseProfileLocation(false)}
-                                            style={{ accentColor: "#c98e1b" }}
+                                            style={{ accentColor: "var(--accent)" }}
                                         />
                                         Deliver to Another City / Address
                                     </label>
@@ -1555,13 +1814,13 @@ function CustomerDashboard() {
 
                                 {bookingUseProfileLocation ? (
                                     <div>
-                                        <div style={{ fontSize: "12px", color: "#6b6255", marginBottom: "8px" }}>
+                                        <div style={{ fontSize: "12px", color: "var(--text-2)", marginBottom: "8px" }}>
                                             <strong>Delivering to:</strong> {(() => {
                                                 const dCity = user?.city || user?.location?.city || selectedLocationCity || extractCityFromAddress(bookingAddress) || (bookingModalService?.location || "");
                                                 return dCity ? `${dCity}${user?.state ? `, ${user.state}` : ''}` : "Local Delivery Area";
                                             })()}
                                         </div>
-                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "4px" }}>
+                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
                                             Street Address / Apartment *
                                         </label>
                                         <textarea
@@ -1574,10 +1833,10 @@ function CustomerDashboard() {
                                                 width: "100%",
                                                 padding: "8px 12px",
                                                 borderRadius: "8px",
-                                                border: "1px solid #ebd08d",
+                                                border: "1px solid var(--border)",
                                                 fontSize: "13px",
                                                 outline: "none",
-                                                background: "#ffffff"
+                                                background: "var(--surface)"
                                             }}
                                         />
                                     </div>
@@ -1585,7 +1844,7 @@ function CustomerDashboard() {
                                     <div>
                                         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "10px" }}>
                                             <div>
-                                                <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "4px" }}>
+                                                <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
                                                     Delivery City *
                                                 </label>
                                                 <input
@@ -1594,11 +1853,11 @@ function CustomerDashboard() {
                                                     placeholder="e.g. Kottayam, Bengaluru"
                                                     value={bookingCity}
                                                     onChange={(e) => setBookingCity(e.target.value)}
-                                                    style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "13px", background: "#ffffff" }}
+                                                    style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
                                                 />
                                             </div>
                                             <div>
-                                                <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "4px" }}>
+                                                <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
                                                     State
                                                 </label>
                                                 <input
@@ -1606,13 +1865,13 @@ function CustomerDashboard() {
                                                     placeholder="e.g. Kerala, Karnataka"
                                                     value={bookingState}
                                                     onChange={(e) => setBookingState(e.target.value)}
-                                                    style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "13px", background: "#ffffff" }}
+                                                    style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
                                                 />
                                             </div>
                                         </div>
                                         <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: "10px", marginBottom: "10px" }}>
                                             <div>
-                                                <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "4px" }}>
+                                                <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
                                                     PIN Code
                                                 </label>
                                                 <input
@@ -1620,11 +1879,11 @@ function CustomerDashboard() {
                                                     placeholder="e.g. 686001"
                                                     value={bookingPincode}
                                                     onChange={(e) => setBookingPincode(e.target.value)}
-                                                    style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "13px", background: "#ffffff" }}
+                                                    style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
                                                 />
                                             </div>
                                             <div>
-                                                <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "4px" }}>
+                                                <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
                                                     Street Address *
                                                 </label>
                                                 <input
@@ -1633,7 +1892,7 @@ function CustomerDashboard() {
                                                     placeholder="e.g. Flat 3A, Baker Junction"
                                                     value={bookingAddress}
                                                     onChange={(e) => setBookingAddress(e.target.value)}
-                                                    style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "13px", background: "#ffffff" }}
+                                                    style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
                                                 />
                                             </div>
                                         </div>
@@ -1649,9 +1908,9 @@ function CustomerDashboard() {
                                         flex: 1,
                                         padding: "12px",
                                         borderRadius: "10px",
-                                        border: "1px solid #ebd08d",
-                                        background: "#ffffff",
-                                        color: "#835b0a",
+                                        border: "1px solid var(--border)",
+                                        background: "var(--surface)",
+                                        color: "var(--text-2)",
                                         fontWeight: "700",
                                         cursor: "pointer"
                                     }}
@@ -1666,8 +1925,8 @@ function CustomerDashboard() {
                                         padding: "12px",
                                         borderRadius: "10px",
                                         border: "none",
-                                        background: "linear-gradient(135deg, #e4a62b, #c98e1b)",
-                                        color: "#ffffff",
+                                        background: "var(--primary)",
+                                        color: "var(--on-primary)",
                                         fontWeight: "700",
                                         cursor: bookingSubmitting ? "not-allowed" : "pointer"
                                     }}
@@ -1690,8 +1949,8 @@ function CustomerDashboard() {
                     left: 0,
                     width: "100vw",
                     height: "100vh",
-                    background: "rgba(35, 27, 8, 0.45)",
-                    backdropFilter: "blur(4px)",
+                    background: "rgba(0, 0, 0, 0.55)",
+                    backdropFilter: "blur(6px)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
@@ -1699,13 +1958,13 @@ function CustomerDashboard() {
                     padding: "20px"
                 }}>
                     <div style={{
-                        background: "#ffffff",
-                        borderRadius: "20px",
+                        background: "var(--surface)",
+                        borderRadius: "16px",
                         padding: "28px",
                         maxWidth: "480px",
                         width: "100%",
                         boxShadow: "0 20px 40px rgba(0, 0, 0, 0.2)",
-                        border: "1px solid #f1e0a8",
+                        border: "1px solid var(--border)",
                         position: "relative"
                     }}>
                         <button
@@ -1719,58 +1978,58 @@ function CustomerDashboard() {
                                 border: "none",
                                 fontSize: "18px",
                                 cursor: "pointer",
-                                color: "#8a7536"
+                                color: "var(--text-3)"
                             }}
                         >
                             ✕
                         </button>
 
-                        <span style={{ fontSize: "11px", fontWeight: "800", color: "#c98e1b", textTransform: "uppercase" }}>
+                        <span style={{ fontSize: "11px", fontWeight: "700", color: "var(--accent-text)", textTransform: "uppercase" }}>
                             BOOKING DETAILS & RECEIPT
                         </span>
-                        <h2 style={{ margin: "4px 0 16px 0", color: "#24202b" }}>
+                        <h2 style={{ margin: "4px 0 16px 0", color: "var(--text)" }}>
                             {selectedBookingDetails.services?.service_name}
                         </h2>
 
                         <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "14px" }}>
                             <div>
-                                <span style={{ color: "#7a6b47" }}>Booking ID:</span>
-                                <div style={{ fontFamily: "monospace", color: "#382d12", fontWeight: "700" }}>
+                                <span style={{ color: "var(--text-3)" }}>Booking ID:</span>
+                                <div style={{ fontFamily: "monospace", color: "var(--text)", fontWeight: "700" }}>
                                     {selectedBookingDetails.booking_id}
                                 </div>
                             </div>
 
                             <div>
-                                <span style={{ color: "#7a6b47" }}>Status:</span>
-                                <div style={{ fontWeight: "700", textTransform: "uppercase", color: "#c98e1b" }}>
+                                <span style={{ color: "var(--text-3)" }}>Status:</span>
+                                <div style={{ fontWeight: "700", textTransform: "uppercase", color: "var(--accent-text)" }}>
                                     {selectedBookingDetails.status}
                                 </div>
                             </div>
 
                             <div>
-                                <span style={{ color: "#7a6b47" }}>Provider:</span>
-                                <div style={{ fontWeight: "700", color: "#24202b" }}>
+                                <span style={{ color: "var(--text-3)" }}>Provider:</span>
+                                <div style={{ fontWeight: "700", color: "var(--text)" }}>
                                     {selectedBookingDetails.provider?.full_name || "SkillNest Partner"}
                                 </div>
                             </div>
 
                             <div>
-                                <span style={{ color: "#7a6b47" }}>Appointment Schedule:</span>
-                                <div style={{ fontWeight: "700", color: "#24202b" }}>
-                                    📅 {selectedBookingDetails.booking_date} at {selectedBookingDetails.booking_time}
+                                <span style={{ color: "var(--text-3)" }}>Appointment Schedule:</span>
+                                <div style={{ fontWeight: "700", color: "var(--text)" }}>
+                                    <Icon name="Calendar" /> {selectedBookingDetails.booking_date} at {selectedBookingDetails.booking_time}
                                 </div>
                             </div>
 
                             <div>
-                                <span style={{ color: "#7a6b47" }}>Service Address:</span>
-                                <div style={{ color: "#382d12" }}>
+                                <span style={{ color: "var(--text-3)" }}>Service Address:</span>
+                                <div style={{ color: "var(--text)" }}>
                                     {selectedBookingDetails.address}
                                 </div>
                             </div>
 
-                            <div style={{ borderTop: "1px solid #ebd08d", paddingTop: "12px", display: "flex", justifyContent: "space-between" }}>
-                                <span style={{ fontWeight: "700", color: "#24202b" }}>Total Amount:</span>
-                                <strong style={{ fontSize: "18px", color: "#c98e1b" }}>
+                            <div style={{ borderTop: "1px solid var(--border)", paddingTop: "12px", display: "flex", justifyContent: "space-between" }}>
+                                <span style={{ fontWeight: "700", color: "var(--text)" }}>Total Amount:</span>
+                                <strong style={{ fontSize: "18px", color: "var(--accent-text)" }}>
                                     ₹{selectedBookingDetails.total_amount}
                                 </strong>
                             </div>
@@ -1782,8 +2041,8 @@ function CustomerDashboard() {
                                 width: "100%",
                                 marginTop: "20px",
                                 padding: "12px",
-                                background: "#c98e1b",
-                                color: "#ffffff",
+                                background: "var(--primary)",
+                                color: "var(--on-primary)",
                                 border: "none",
                                 borderRadius: "10px",
                                 fontWeight: "700",
@@ -1806,8 +2065,8 @@ function CustomerDashboard() {
                     left: 0,
                     width: "100vw",
                     height: "100vh",
-                    background: "rgba(35, 27, 8, 0.4)",
-                    backdropFilter: "blur(4px)",
+                    background: "rgba(0, 0, 0, 0.55)",
+                    backdropFilter: "blur(6px)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
@@ -1815,13 +2074,13 @@ function CustomerDashboard() {
                     padding: "20px"
                 }}>
                     <div style={{
-                        background: "#ffffff",
-                        borderRadius: "20px",
+                        background: "var(--surface)",
+                        borderRadius: "16px",
                         padding: "30px",
                         maxWidth: "460px",
                         width: "100%",
                         boxShadow: "0 20px 40px rgba(0, 0, 0, 0.15)",
-                        border: "1px solid #f1e0a8",
+                        border: "1px solid var(--border)",
                         position: "relative"
                     }}>
                         <button
@@ -1835,17 +2094,17 @@ function CustomerDashboard() {
                                 border: "none",
                                 fontSize: "18px",
                                 cursor: "pointer",
-                                color: "#8a7536"
+                                color: "var(--text-3)"
                             }}
                         >
                             ✕
                         </button>
 
                         <div style={{ marginBottom: "20px" }}>
-                            <span style={{ fontSize: "11px", fontWeight: "800", color: "#c98e1b", textTransform: "uppercase" }}>
+                            <span style={{ fontSize: "11px", fontWeight: "700", color: "var(--accent-text)", textTransform: "uppercase" }}>
                                 User Profile
                             </span>
-                            <h2 style={{ margin: "4px 0 0 0", color: "#24202b" }}>
+                            <h2 style={{ margin: "4px 0 0 0", color: "var(--text)" }}>
                                 {user?.isProfileBuilt ? "Edit Your Profile" : "Build Your Profile"}
                             </h2>
                         </div>
@@ -1853,10 +2112,10 @@ function CustomerDashboard() {
                         {profileError && (
                             <div style={{
                                 padding: "10px 14px",
-                                background: "#ffebeb",
-                                border: "1px solid #ffb3b3",
+                                background: "var(--danger-bg)",
+                                border: "1px solid var(--danger-border)",
                                 borderRadius: "8px",
-                                color: "#c41c1c",
+                                color: "var(--danger)",
                                 fontSize: "13px",
                                 marginBottom: "16px"
                             }}>
@@ -1867,10 +2126,10 @@ function CustomerDashboard() {
                         {profileSuccess && (
                             <div style={{
                                 padding: "10px 14px",
-                                background: "#e1faea",
-                                border: "1px solid #a3e9be",
+                                background: "var(--success-bg)",
+                                border: "1px solid var(--success-border)",
                                 borderRadius: "8px",
-                                color: "#107c39",
+                                color: "var(--success)",
                                 fontSize: "13px",
                                 marginBottom: "16px",
                                 fontWeight: "700"
@@ -1881,7 +2140,7 @@ function CustomerDashboard() {
 
                         <form onSubmit={handleSaveProfile}>
                             <div style={{ marginBottom: "14px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                     Full Name
                                 </label>
                                 <input
@@ -1892,7 +2151,7 @@ function CustomerDashboard() {
                                         width: "100%",
                                         padding: "10px 14px",
                                         borderRadius: "10px",
-                                        border: "1px solid #ebd08d",
+                                        border: "1px solid var(--border)",
                                         fontSize: "14px",
                                         outline: "none"
                                     }}
@@ -1900,7 +2159,7 @@ function CustomerDashboard() {
                             </div>
 
                             <div style={{ marginBottom: "14px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                     Phone Number
                                 </label>
                                 <input
@@ -1912,21 +2171,21 @@ function CustomerDashboard() {
                                         width: "100%",
                                         padding: "10px 14px",
                                         borderRadius: "10px",
-                                        border: "1px solid #ebd08d",
+                                        border: "1px solid var(--border)",
                                         fontSize: "14px",
                                         outline: "none"
                                     }}
                                 />
                             </div>
 
-                            <div style={{ padding: "14px", background: "#fefbf3", border: "1px solid #ebd08d", borderRadius: "12px", marginBottom: "20px" }}>
-                                <div style={{ fontSize: "12px", fontWeight: "800", color: "#835b0a", marginBottom: "10px", textTransform: "uppercase" }}>
-                                    📍 Default Delivery Location
+                            <div style={{ padding: "14px", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "12px", marginBottom: "20px" }}>
+                                <div style={{ fontSize: "12px", fontWeight: "700", color: "var(--text-2)", marginBottom: "10px", textTransform: "uppercase" }}>
+                                    <Icon name="MapPin" /> Default Delivery Location
                                 </div>
 
                                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "10px" }}>
                                     <div>
-                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "4px" }}>
+                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
                                             City
                                         </label>
                                         <input
@@ -1934,11 +2193,11 @@ function CustomerDashboard() {
                                             placeholder="e.g. Kottayam, Bengaluru"
                                             value={profileCity}
                                             onChange={(e) => setProfileCity(e.target.value)}
-                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "13px", background: "#ffffff" }}
+                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
                                         />
                                     </div>
                                     <div>
-                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "4px" }}>
+                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
                                             State
                                         </label>
                                         <input
@@ -1946,14 +2205,14 @@ function CustomerDashboard() {
                                             placeholder="e.g. Kerala, Karnataka"
                                             value={profileState}
                                             onChange={(e) => setProfileState(e.target.value)}
-                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "13px", background: "#ffffff" }}
+                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
                                         />
                                     </div>
                                 </div>
 
                                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "10px" }}>
                                     <div>
-                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "4px" }}>
+                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
                                             PIN Code
                                         </label>
                                         <input
@@ -1961,11 +2220,11 @@ function CustomerDashboard() {
                                             placeholder="e.g. 686001"
                                             value={profilePincode}
                                             onChange={(e) => setProfilePincode(e.target.value)}
-                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "13px", background: "#ffffff" }}
+                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
                                         />
                                     </div>
                                     <div>
-                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "4px" }}>
+                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
                                             Country
                                         </label>
                                         <input
@@ -1973,13 +2232,13 @@ function CustomerDashboard() {
                                             placeholder="India"
                                             value={profileCountry}
                                             onChange={(e) => setProfileCountry(e.target.value)}
-                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "13px", background: "#ffffff" }}
+                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
                                         />
                                     </div>
                                 </div>
 
                                 <div>
-                                    <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "4px" }}>
+                                    <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
                                         Street Address / House Details
                                     </label>
                                     <textarea
@@ -1987,7 +2246,7 @@ function CustomerDashboard() {
                                         value={profileAddress}
                                         onChange={(e) => setProfileAddress(e.target.value)}
                                         placeholder="Flat 4B, Baker Hills, Collectorate P.O..."
-                                        style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "13px", background: "#ffffff", resize: "vertical" }}
+                                        style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)", resize: "vertical" }}
                                     />
                                 </div>
                             </div>
@@ -2000,9 +2259,9 @@ function CustomerDashboard() {
                                         flex: 1,
                                         padding: "12px",
                                         borderRadius: "10px",
-                                        border: "1px solid #ebd08d",
-                                        background: "#ffffff",
-                                        color: "#835b0a",
+                                        border: "1px solid var(--border)",
+                                        background: "var(--surface)",
+                                        color: "var(--text-2)",
                                         fontWeight: "700",
                                         cursor: "pointer"
                                     }}
@@ -2017,8 +2276,8 @@ function CustomerDashboard() {
                                         padding: "12px",
                                         borderRadius: "10px",
                                         border: "none",
-                                        background: "linear-gradient(135deg, #e4a62b, #c98e1b)",
-                                        color: "#ffffff",
+                                        background: "var(--primary)",
+                                        color: "var(--on-primary)",
                                         fontWeight: "700",
                                         cursor: profileLoading ? "not-allowed" : "pointer"
                                     }}
@@ -2029,6 +2288,30 @@ function CustomerDashboard() {
                         </form>
                     </div>
                 </div>
+            )}
+
+            {/* Booking conversation with the provider */}
+            {chatBooking && (
+                <BookingChatModal
+                    booking={chatBooking}
+                    otherPartyName={chatBooking.provider?.full_name || "Your provider"}
+                    token={token}
+                    onClose={() => setChatBooking(null)}
+                    onMessagesRead={markChatRead}
+                />
+            )}
+
+            {/* Review a completed booking */}
+            {reviewBooking && (
+                <ReviewModal
+                    booking={reviewBooking}
+                    token={token}
+                    onClose={() => setReviewBooking(null)}
+                    onSubmitted={() => {
+                        fetchCustomerBookings();
+                        fetchServices();
+                    }}
+                />
             )}
 
             {/* Payment Modal */}
@@ -2072,8 +2355,8 @@ function CustomerDashboard() {
                     left: 0,
                     width: "100vw",
                     height: "100vh",
-                    background: "rgba(35, 27, 8, 0.5)",
-                    backdropFilter: "blur(4px)",
+                    background: "rgba(0, 0, 0, 0.55)",
+                    backdropFilter: "blur(6px)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
@@ -2081,13 +2364,13 @@ function CustomerDashboard() {
                     padding: "20px"
                 }}>
                     <div style={{
-                        background: "#ffffff",
-                        borderRadius: "20px",
+                        background: "var(--surface)",
+                        borderRadius: "16px",
                         padding: "28px",
                         maxWidth: "460px",
                         width: "100%",
                         boxShadow: "0 20px 40px rgba(0, 0, 0, 0.2)",
-                        border: "1px solid #ebd08d",
+                        border: "1px solid var(--border)",
                         position: "relative"
                     }}>
                         <button
@@ -2101,24 +2384,24 @@ function CustomerDashboard() {
                                 border: "none",
                                 fontSize: "18px",
                                 cursor: "pointer",
-                                color: "#8a7536"
+                                color: "var(--text-3)"
                             }}
                         >
                             ✕
                         </button>
 
-                        <span style={{ fontSize: "11px", fontWeight: "800", color: "#c98e1b", textTransform: "uppercase" }}>
+                        <span style={{ fontSize: "11px", fontWeight: "700", color: "var(--accent-text)", textTransform: "uppercase" }}>
                             SERVICE DELIVERY AREA
                         </span>
-                        <h2 style={{ margin: "4px 0 8px 0", color: "#24202b" }}>
+                        <h2 style={{ margin: "4px 0 8px 0", color: "var(--text)" }}>
                             Select Service Location
                         </h2>
-                        <p style={{ margin: "0 0 18px 0", fontSize: "13px", color: "#7a6b47" }}>
+                        <p style={{ margin: "0 0 18px 0", fontSize: "13px", color: "var(--text-3)" }}>
                             Choose your delivery city to discover providers who serve your exact area.
                         </p>
 
                         <div style={{ marginBottom: "16px" }}>
-                            <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "8px" }}>
+                            <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "8px" }}>
                                 Popular Cities
                             </label>
                             <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
@@ -2135,25 +2418,25 @@ function CustomerDashboard() {
                                             padding: "6px 14px",
                                             borderRadius: "16px",
                                             border: (selectedLocationCity || "").toLowerCase() === city.toLowerCase()
-                                                ? "2px solid #c98e1b"
-                                                : "1px solid #ebd08d",
+                                                ? "2px solid var(--accent-text)"
+                                                : "1px solid var(--text-3)",
                                             background: (selectedLocationCity || "").toLowerCase() === city.toLowerCase()
-                                                ? "#fff6de"
-                                                : "#ffffff",
-                                            color: "#382d12",
+                                                ? "var(--surface-2)"
+                                                : "var(--surface)",
+                                            color: "var(--text)",
                                             fontSize: "13px",
                                             fontWeight: "600",
                                             cursor: "pointer"
                                         }}
                                     >
-                                        📍 {city}
+                                        <Icon name="MapPin" /> {city}
                                     </button>
                                 ))}
                             </div>
                         </div>
 
                         <div style={{ marginBottom: "20px" }}>
-                            <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                            <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                 Or Enter Custom City / PIN
                             </label>
                             <div style={{ display: "flex", gap: "8px" }}>
@@ -2166,7 +2449,7 @@ function CustomerDashboard() {
                                         flex: 1,
                                         padding: "10px 14px",
                                         borderRadius: "10px",
-                                        border: "1px solid #ebd08d",
+                                        border: "1px solid var(--border)",
                                         fontSize: "14px",
                                         outline: "none"
                                     }}
@@ -2182,10 +2465,10 @@ function CustomerDashboard() {
                                     }}
                                     style={{
                                         padding: "10px 18px",
-                                        background: "linear-gradient(135deg, #e4a62b, #c98e1b)",
+                                        background: "var(--primary)",
                                         border: "none",
                                         borderRadius: "10px",
-                                        color: "#ffffff",
+                                        color: "var(--on-primary)",
                                         fontWeight: "700",
                                         fontSize: "13px",
                                         cursor: "pointer"
@@ -2196,7 +2479,7 @@ function CustomerDashboard() {
                             </div>
                         </div>
 
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "14px", borderTop: "1px solid #f1e0a8" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "14px", borderTop: "1px solid var(--border)" }}>
                             {user?.city ? (
                                 <button
                                     type="button"
@@ -2208,7 +2491,7 @@ function CustomerDashboard() {
                                     style={{
                                         background: "none",
                                         border: "none",
-                                        color: "#c98e1b",
+                                        color: "var(--accent-text)",
                                         fontSize: "13px",
                                         fontWeight: "700",
                                         cursor: "pointer",
@@ -2227,11 +2510,11 @@ function CustomerDashboard() {
                                     setShowLocationModal(false);
                                 }}
                                 style={{
-                                    background: "#f8fafc",
-                                    border: "1px solid #cbd5e1",
+                                    background: "var(--info-bg)",
+                                    border: "1px solid var(--info-border)",
                                     padding: "6px 14px",
                                     borderRadius: "8px",
-                                    color: "#64748b",
+                                    color: "var(--text-2)",
                                     fontSize: "12px",
                                     fontWeight: "600",
                                     cursor: "pointer"

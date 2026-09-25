@@ -5,6 +5,7 @@ import {
   Navigate
 } from "react-router-dom";
 
+import Landing from "./pages/Landing";
 import Login from "./pages/Login";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
@@ -20,9 +21,13 @@ import NotificationsPage from "./pages/NotificationsPage";
 import { AuthProvider } from "./context/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";
 import SkillNestAIChat from "./components/SkillNestAIChat";
+import DevViewSwitcher from "./components/DevViewSwitcher";
+import ThemeToggle from "./components/ThemeToggle";
+import { ThemeProvider } from "./context/ThemeContext";
 
 function App() {
   return (
+    <ThemeProvider>
     <AuthProvider>
       <BrowserRouter>
 
@@ -31,7 +36,7 @@ function App() {
           {/* Default */}
           <Route
             path="/"
-            element={<Navigate to="/login" replace />}
+            element={<Landing />}
           />
 
           {/* Login */}
@@ -147,14 +152,17 @@ function App() {
           {/* Fallback */}
           <Route
             path="*"
-            element={<Navigate to="/login" replace />}
+            element={<Navigate to="/" replace />}
           />
 
         </Routes>
 
         <SkillNestAIChat />
+        <DevViewSwitcher />
+        <ThemeToggle />
       </BrowserRouter>
     </AuthProvider>
+    </ThemeProvider>
   );
 }
 

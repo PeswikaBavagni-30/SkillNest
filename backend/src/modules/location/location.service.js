@@ -1,45 +1,4 @@
-const fs = require("fs");
-const path = require("path");
 const supabase = require("../../config/supabase");
-
-const DATA_DIR = path.resolve(__dirname, "../../../data");
-const USER_LOCATIONS_FILE = path.join(DATA_DIR, "user_locations.json");
-const PROVIDER_AREAS_FILE = path.join(DATA_DIR, "provider_service_areas.json");
-
-// Ensure data files exist
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-}
-if (!fs.existsSync(USER_LOCATIONS_FILE)) {
-  fs.writeFileSync(USER_LOCATIONS_FILE, JSON.stringify({}));
-}
-if (!fs.existsSync(PROVIDER_AREAS_FILE)) {
-  fs.writeFileSync(PROVIDER_AREAS_FILE, JSON.stringify([]));
-}
-
-function readUserLocations() {
-  try {
-    return JSON.parse(fs.readFileSync(USER_LOCATIONS_FILE, "utf-8"));
-  } catch {
-    return {};
-  }
-}
-
-function writeUserLocations(data) {
-  fs.writeFileSync(USER_LOCATIONS_FILE, JSON.stringify(data, null, 2));
-}
-
-function readProviderAreas() {
-  try {
-    return JSON.parse(fs.readFileSync(PROVIDER_AREAS_FILE, "utf-8"));
-  } catch {
-    return [];
-  }
-}
-
-function writeProviderAreas(data) {
-  fs.writeFileSync(PROVIDER_AREAS_FILE, JSON.stringify(data, null, 2));
-}
 
 function normalize(str) {
   return (str || "").trim().toLowerCase();
@@ -92,9 +51,14 @@ class LocationService {
    */
   async getUserLocation(userId) {
     if (!userId) return null;
-    const locations = readUserLocations();
-    if (locations[userId]) {
-      return locations[userId];
+    const { data: stored, error } = await supabase
+      .from("user_locations")
+      .select("*")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error) console.warn("Could not load user location:", error.message);
+    if (stored) {
+      return stored;
     }
 
     // Fallback: Check if user has an address in Supabase and attempt basic parsing
@@ -170,9 +134,8 @@ class LocationService {
       updated_at: now
     };
 
-    const locations = readUserLocations();
-    locations[userId] = record;
-    writeUserLocations(locations);
+    const { error: saveErr } = await supabase.from("user_locations").upsert(record, { onConflict: "user_id" });
+    if (saveErr) throw new Error(`Failed to save location: ${saveErr.message}`);
 
     // Sync to Supabase users.address for backward compatibility
     try {
@@ -196,8 +159,16 @@ class LocationService {
    */
   async getProviderServiceAreas(providerId) {
     if (!providerId) return [];
-    const allAreas = readProviderAreas();
-    return allAreas.filter((a) => a.provider_id === providerId);
+    const { data, error } = await supabase
+      .from("provider_service_areas")
+      .select("*")
+      .eq("provider_id", providerId)
+      .order("created_at", { ascending: true });
+    if (error) {
+      console.warn("Could not load provider service areas:", error.message);
+      return [];
+    }
+    return data || [];
   }
 
   /**
@@ -214,12 +185,11 @@ class LocationService {
     const trimmedPincode = (pincode || "").trim();
     const trimmedArea = (area || "").trim();
 
-    const allAreas = readProviderAreas();
+    const providerAreas = await this.getProviderServiceAreas(providerId);
 
     // Check for duplicate
-    const exists = allAreas.some(
+    const exists = providerAreas.some(
       (a) =>
-        a.provider_id === providerId &&
         normalize(a.city) === normalize(trimmedCity) &&
         (!trimmedPincode || a.pincode === trimmedPincode)
     );
@@ -238,8 +208,8 @@ class LocationService {
       created_at: new Date().toISOString()
     };
 
-    allAreas.push(newArea);
-    writeProviderAreas(allAreas);
+    const { error } = await supabase.from("provider_service_areas").insert(newArea);
+    if (error) throw new Error(`Failed to save service area: ${error.message}`);
 
     return newArea;
   }
@@ -252,15 +222,17 @@ class LocationService {
   async removeProviderServiceArea(providerId, areaId) {
     if (!providerId || !areaId) throw new Error("Provider ID and Area ID are required.");
 
-    const allAreas = readProviderAreas();
-    const index = allAreas.findIndex((a) => a.id === areaId && a.provider_id === providerId);
+    const { data: removed, error } = await supabase
+      .from("provider_service_areas")
+      .delete()
+      .eq("id", areaId)
+      .eq("provider_id", providerId)
+      .select()
+      .maybeSingle();
 
-    if (index === -1) {
+    if (error || !removed) {
       throw new Error("Service area not found or you do not have permission to remove it.");
     }
-
-    const removed = allAreas.splice(index, 1)[0];
-    writeProviderAreas(allAreas);
 
     return removed;
   }

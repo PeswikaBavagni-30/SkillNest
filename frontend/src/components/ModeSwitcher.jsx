@@ -42,14 +42,14 @@ export default function ModeSwitcher() {
         alignItems: "center",
         gap: "6px",
         padding: "6px 14px",
-        background: isProvider ? "#fef3c7" : "#f0f9ff",
-        border: isProvider ? "1px solid #ebd08d" : "1px solid #bae6fd",
+        background: isProvider ? "var(--accent-soft)" : "var(--info-bg)",
+        border: isProvider ? "1px solid var(--border)" : "1px solid var(--info-border)",
         borderRadius: "20px",
-        color: isProvider ? "#835b0a" : "#0369a1",
+        color: isProvider ? "var(--text-2)" : "var(--info)",
         fontWeight: "700",
         fontSize: "12px",
         cursor: switching ? "wait" : "pointer",
-        boxShadow: "0 2px 5px rgba(0,0,0,0.06)",
+        boxShadow: "0 2px 5px rgba(0, 0, 0, 0.06)",
         transition: "all 0.2s ease"
       }}
       title={isProvider ? "Switch to Customer browsing mode" : "Switch back to Provider dashboard"}

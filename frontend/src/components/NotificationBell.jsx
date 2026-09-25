@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { API_BASE_URL } from "../config";
+import Icon from "../components/ui/Icon";
 
 export default function NotificationBell() {
   const { token } = useAuth();
@@ -14,7 +16,7 @@ export default function NotificationBell() {
   const fetchNotifications = async () => {
     if (!token) return;
     try {
-      const res = await fetch("http://localhost:5000/api/notifications", {
+      const res = await fetch(`${API_BASE_URL}/api/notifications`, {
         headers: {
           Authorization: `Bearer ${token}`
         }
@@ -54,7 +56,7 @@ export default function NotificationBell() {
   const handleMarkAsRead = async (id, e) => {
     e.stopPropagation();
     try {
-      const res = await fetch(`http://localhost:5000/api/notifications/${id}/read`, {
+      const res = await fetch(`${API_BASE_URL}/api/notifications/${id}/read`, {
         method: "PUT",
         headers: {
           Authorization: `Bearer ${token}`
@@ -74,7 +76,7 @@ export default function NotificationBell() {
 
   const handleMarkAllRead = async () => {
     try {
-      const res = await fetch("http://localhost:5000/api/notifications/read-all", {
+      const res = await fetch(`${API_BASE_URL}/api/notifications/read-all`, {
         method: "PUT",
         headers: {
           Authorization: `Bearer ${token}`
@@ -93,11 +95,11 @@ export default function NotificationBell() {
   // Icon helper based on notification content
   const getIcon = (title) => {
     const t = (title || "").toLowerCase();
-    if (t.includes("payment")) return "💳";
-    if (t.includes("booking") && t.includes("request")) return "📅";
-    if (t.includes("accepted")) return "✅";
-    if (t.includes("completed")) return "🎉";
-    return "🔔";
+    if (t.includes("payment")) return "CreditCard";
+    if (t.includes("booking") && t.includes("request")) return "Calendar";
+    if (t.includes("accepted")) return "CircleCheck";
+    if (t.includes("completed")) return "PartyPopper";
+    return "Bell";
   };
 
   // Format relative timestamp
@@ -127,17 +129,17 @@ export default function NotificationBell() {
         }}
         id="notification-bell-btn"
       >
-        🔔
+        <Icon name="Bell" />
         {unreadCount > 0 && (
           <span
             style={{
               position: "absolute",
               top: "-2px",
               right: "-4px",
-              background: "#e53e3e",
-              color: "#ffffff",
+              background: "var(--danger)",
+              color: "var(--on-primary)",
               fontSize: "11px",
-              fontWeight: "800",
+              fontWeight: "700",
               minWidth: "18px",
               height: "18px",
               borderRadius: "10px",
@@ -145,8 +147,8 @@ export default function NotificationBell() {
               alignItems: "center",
               justifyContent: "center",
               padding: "0 4px",
-              border: "2px solid #ffffff",
-              boxShadow: "0 2px 5px rgba(229,62,62,0.4)"
+              border: "2px solid var(--surface)",
+              boxShadow: "0 2px 5px color-mix(in srgb, var(--danger) 40%, transparent)"
             }}
           >
             {unreadCount > 9 ? "9+" : unreadCount}
@@ -162,10 +164,10 @@ export default function NotificationBell() {
             right: "0",
             width: "360px",
             maxWidth: "90vw",
-            background: "#ffffff",
+            background: "var(--surface)",
             borderRadius: "16px",
-            boxShadow: "0 10px 30px rgba(0,0,0,0.15), 0 2px 6px rgba(201,142,27,0.1)",
-            border: "1px solid #ebd08d",
+            boxShadow: "0 10px 30px rgba(0, 0, 0, 0.15), 0 2px 6px color-mix(in srgb, var(--accent) 10%, transparent)",
+            border: "1px solid var(--border)",
             zIndex: 1000,
             overflow: "hidden",
             animation: "fadeIn 0.2s ease"
@@ -178,17 +180,17 @@ export default function NotificationBell() {
               alignItems: "center",
               justifyContent: "space-between",
               padding: "14px 18px",
-              background: "#fffaf0",
-              borderBottom: "1px solid #ebd08d"
+              background: "var(--surface-2)",
+              borderBottom: "1px solid var(--border)"
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <strong style={{ color: "#382d12", fontSize: "15px" }}>Notifications</strong>
+              <strong style={{ color: "var(--text)", fontSize: "15px" }}>Notifications</strong>
               {unreadCount > 0 && (
                 <span
                   style={{
-                    background: "#c98e1b",
-                    color: "#ffffff",
+                    background: "var(--primary)",
+                    color: "var(--on-primary)",
                     fontSize: "11px",
                     fontWeight: "700",
                     padding: "2px 8px",
@@ -206,7 +208,7 @@ export default function NotificationBell() {
                 style={{
                   background: "none",
                   border: "none",
-                  color: "#835b0a",
+                  color: "var(--text-2)",
                   fontSize: "12px",
                   fontWeight: "600",
                   cursor: "pointer",
@@ -222,10 +224,10 @@ export default function NotificationBell() {
           {/* List */}
           <div style={{ maxHeight: "360px", overflowY: "auto" }}>
             {notifications.length === 0 ? (
-              <div style={{ padding: "30px 20px", textAlign: "center", color: "#8a7536" }}>
-                <span style={{ fontSize: "28px", display: "block", marginBottom: "8px" }}>🔕</span>
+              <div style={{ padding: "30px 20px", textAlign: "center", color: "var(--text-3)" }}>
+                <span style={{ fontSize: "28px", display: "block", marginBottom: "8px" }}><Icon name="BellOff" /></span>
                 <p style={{ margin: 0, fontSize: "14px" }}>No notifications yet</p>
-                <span style={{ fontSize: "12px", color: "#a8997a" }}>
+                <span style={{ fontSize: "12px", color: "var(--text-3)" }}>
                   Updates on bookings and payments will appear here
                 </span>
               </div>
@@ -238,8 +240,8 @@ export default function NotificationBell() {
                     display: "flex",
                     gap: "12px",
                     alignItems: "flex-start",
-                    background: n.is_read ? "#ffffff" : "#fffdf5",
-                    borderBottom: "1px solid #f6ecce",
+                    background: n.is_read ? "var(--surface)" : "var(--surface)",
+                    borderBottom: "1px solid var(--border)",
                     transition: "background 0.2s"
                   }}
                 >
@@ -248,7 +250,7 @@ export default function NotificationBell() {
                       width: "36px",
                       height: "36px",
                       borderRadius: "10px",
-                      background: n.is_read ? "#f4f1ea" : "#fff2d6",
+                      background: n.is_read ? "var(--surface-2)" : "var(--accent-soft)",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
@@ -256,7 +258,7 @@ export default function NotificationBell() {
                       flexShrink: 0
                     }}
                   >
-                    {getIcon(n.title)}
+                    <Icon name={getIcon(n.title)} />
                   </div>
 
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -266,12 +268,12 @@ export default function NotificationBell() {
                           margin: "0 0 2px 0",
                           fontSize: "13px",
                           fontWeight: n.is_read ? "600" : "800",
-                          color: "#24202b"
+                          color: "var(--text)"
                         }}
                       >
                         {n.title}
                       </h4>
-                      <span style={{ fontSize: "11px", color: "#9c8e76", flexShrink: 0 }}>
+                      <span style={{ fontSize: "11px", color: "var(--text-2)", flexShrink: 0 }}>
                         {formatTime(n.created_at)}
                       </span>
                     </div>
@@ -279,7 +281,7 @@ export default function NotificationBell() {
                       style={{
                         margin: 0,
                         fontSize: "12px",
-                        color: "#5c5346",
+                        color: "var(--text-2)",
                         lineHeight: "1.4"
                       }}
                     >
@@ -294,7 +296,7 @@ export default function NotificationBell() {
                       style={{
                         background: "none",
                         border: "none",
-                        color: "#c98e1b",
+                        color: "var(--accent-text)",
                         cursor: "pointer",
                         fontSize: "14px",
                         padding: "2px 4px",
@@ -314,8 +316,8 @@ export default function NotificationBell() {
             style={{
               padding: "10px",
               textAlign: "center",
-              background: "#fffaf0",
-              borderTop: "1px solid #ebd08d"
+              background: "var(--surface-2)",
+              borderTop: "1px solid var(--border)"
             }}
           >
             <Link
@@ -324,7 +326,7 @@ export default function NotificationBell() {
               style={{
                 fontSize: "13px",
                 fontWeight: "700",
-                color: "#835b0a",
+                color: "var(--text-2)",
                 textDecoration: "none"
               }}
             >

@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import PasswordValidator, { isPasswordValid } from "../components/PasswordValidator";
+import { API_BASE_URL } from "../config";
 import "../App.css";
+import Icon from "../components/ui/Icon";
 
 function CustomerRegister() {
   const navigate = useNavigate();
@@ -65,7 +67,7 @@ function CustomerRegister() {
     setLoading(true);
 
     try {
-      const response = await fetch("http://localhost:5000/api/auth/register/customer", {
+      const response = await fetch(`${API_BASE_URL}/api/auth/register/customer`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -146,7 +148,7 @@ function CustomerRegister() {
         {/* Feedback Messages */}
         {error && (
           <div className="auth-alert auth-alert-error">
-            ⚠️ {error}
+            <Icon name="TriangleAlert" /> {error}
           </div>
         )}
 
@@ -169,7 +171,7 @@ function CustomerRegister() {
             <div className="input-container">
 
               <span className="input-icon">
-                👤
+                <Icon name="User" />
               </span>
 
               <input
@@ -197,7 +199,7 @@ function CustomerRegister() {
             <div className="input-container">
 
               <span className="input-icon">
-                ✉
+                <Icon name="Mail" />
               </span>
 
               <input
@@ -225,7 +227,7 @@ function CustomerRegister() {
             <div className="input-container">
 
               <span className="input-icon">
-                🔒
+                <Icon name="Lock" />
               </span>
 
               <input
@@ -255,7 +257,7 @@ function CustomerRegister() {
             <div className="input-container">
 
               <span className="input-icon">
-                🔒
+                <Icon name="Lock" />
               </span>
 
               <input

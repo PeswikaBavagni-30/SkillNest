@@ -3,32 +3,24 @@ const path = require("path");
 const supabase = require("../../config/supabase");
 const notificationService = require("../payments-notifications/notification.service");
 
-const DATA_DIR = path.resolve(__dirname, "../../../data");
-const VERIFICATIONS_FILE = path.join(DATA_DIR, "verifications.json");
+const TABLE = "provider_verifications";
 const PRIVATE_DOCS_DIR = path.resolve(__dirname, "../../../private_uploads/documents");
 
-// Ensure directories and files exist
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-}
+// Uploaded documents themselves stay on private disk storage; only metadata lives in the database
 if (!fs.existsSync(PRIVATE_DOCS_DIR)) {
   fs.mkdirSync(PRIVATE_DOCS_DIR, { recursive: true });
 }
-if (!fs.existsSync(VERIFICATIONS_FILE)) {
-  fs.writeFileSync(VERIFICATIONS_FILE, JSON.stringify([]));
+
+async function findByUserId(userId) {
+  const { data, error } = await supabase.from(TABLE).select("*").eq("user_id", userId).maybeSingle();
+  if (error) throw new Error(`Failed to load verification: ${error.message}`);
+  return data;
 }
 
-function readVerifications() {
-  try {
-    const raw = fs.readFileSync(VERIFICATIONS_FILE, "utf-8");
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
-}
-
-function writeVerifications(data) {
-  fs.writeFileSync(VERIFICATIONS_FILE, JSON.stringify(data, null, 2));
+async function saveRecord(record) {
+  const { data, error } = await supabase.from(TABLE).upsert(record, { onConflict: "user_id" }).select().single();
+  if (error) throw new Error(`Failed to save verification: ${error.message}`);
+  return data;
 }
 
 /**
@@ -43,30 +35,19 @@ class VerificationService {
   async startVerification(userId) {
     const verificationReference = `kyc_ref_${Date.now()}_${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
     const now = new Date().toISOString();
+    const existing = await findByUserId(userId);
 
-    const verifications = readVerifications();
-    const existingIndex = verifications.findIndex((v) => v.user_id === userId);
-
-    const record = {
-      id: existingIndex >= 0 ? verifications[existingIndex].id : `ver_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+    return saveRecord({
+      id: existing ? existing.id : `ver_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       user_id: userId,
       status: "PENDING",
       provider: "MOCK_DEVELOPMENT_KYC",
       verification_reference: verificationReference,
-      documents: existingIndex >= 0 && verifications[existingIndex].documents ? verifications[existingIndex].documents : [],
+      documents: existing?.documents || [],
       verified_at: null,
-      created_at: existingIndex >= 0 ? verifications[existingIndex].created_at : now,
+      created_at: existing ? existing.created_at : now,
       updated_at: now
-    };
-
-    if (existingIndex >= 0) {
-      verifications[existingIndex] = record;
-    } else {
-      verifications.unshift(record);
-    }
-    writeVerifications(verifications);
-
-    return record;
+    });
   }
 
   /**
@@ -74,8 +55,7 @@ class VerificationService {
    * @param {string} userId
    */
   async getStatus(userId) {
-    const verifications = readVerifications();
-    const record = verifications.find((v) => v.user_id === userId);
+    const record = await findByUserId(userId);
 
     if (!record) {
       return {
@@ -117,20 +97,8 @@ class VerificationService {
     if (!userId) throw new Error("User ID is required.");
     if (!file) throw new Error("File is required.");
 
-    const verifications = readVerifications();
-    let recordIndex = verifications.findIndex((v) => v.user_id === userId);
-    let record;
-
-    if (recordIndex === -1) {
-      record = await this.startVerification(userId);
-      recordIndex = 0;
-    } else {
-      record = verifications[recordIndex];
-    }
-
-    if (!record.documents) {
-      record.documents = [];
-    }
+    const record = (await findByUserId(userId)) || (await this.startVerification(userId));
+    const documents = [...(record.documents || [])];
 
     // Document metadata without sensitive OCR or raw ID numbers
     const docEntry = {
@@ -145,12 +113,12 @@ class VerificationService {
     };
 
     // If a document of same type exists, replace it
-    const existingDocIdx = record.documents.findIndex(
+    const existingDocIdx = documents.findIndex(
       (d) => d.document_type.toLowerCase() === docEntry.document_type.toLowerCase()
     );
     if (existingDocIdx >= 0) {
       // Clean up old file if exists
-      let oldFilePath = oldDoc.storage_path;
+      let oldFilePath = documents[existingDocIdx].storage_path;
       if (oldFilePath && !path.isAbsolute(oldFilePath)) {
         oldFilePath = path.resolve(__dirname, "../../../", oldFilePath);
       }
@@ -161,14 +129,12 @@ class VerificationService {
           console.warn("Could not delete old document file:", e.message);
         }
       }
-      record.documents[existingDocIdx] = docEntry;
+      documents[existingDocIdx] = docEntry;
     } else {
-      record.documents.push(docEntry);
+      documents.push(docEntry);
     }
 
-    record.updated_at = new Date().toISOString();
-    verifications[recordIndex] = record;
-    writeVerifications(verifications);
+    await saveRecord({ ...record, documents, updated_at: new Date().toISOString() });
 
     return {
       success: true,
@@ -184,12 +150,19 @@ class VerificationService {
   }
 
   /**
-   * Get single verification record by ID
+   * Get single verification record by its ID or the owner's user ID
    * @param {string} verificationId
    */
   async getVerificationById(verificationId) {
-    const verifications = readVerifications();
-    return verifications.find((v) => v.id === verificationId || v.user_id === verificationId);
+    const { data: byId, error } = await supabase.from(TABLE).select("*").eq("id", verificationId).maybeSingle();
+    if (error) throw new Error(`Failed to load verification: ${error.message}`);
+    if (byId) return byId;
+
+    // user_id is a UUID column, so only query it with UUID-shaped input
+    if (/^[0-9a-f-]{36}$/i.test(verificationId)) {
+      return findByUserId(verificationId);
+    }
+    return null;
   }
 
   /**
@@ -222,23 +195,21 @@ class VerificationService {
    * @param {string} options.adminId
    */
   async approveVerification({ verificationId, adminId }) {
-    const verifications = readVerifications();
-    const index = verifications.findIndex((v) => v.id === verificationId || v.user_id === verificationId);
+    const existing = await this.getVerificationById(verificationId);
 
-    if (index === -1) {
+    if (!existing) {
       throw new Error("Verification record not found.");
     }
 
-    const record = verifications[index];
     const now = new Date().toISOString();
-
-    record.status = "VERIFIED";
-    record.verified_at = now;
-    record.updated_at = now;
-    record.failure_reason = null;
-    record.verified_by_admin = adminId;
-
-    writeVerifications(verifications);
+    const record = await saveRecord({
+      ...existing,
+      status: "VERIFIED",
+      verified_at: now,
+      updated_at: now,
+      failure_reason: null,
+      verified_by_admin: adminId
+    });
 
     // Update user table in Supabase
     try {
@@ -275,23 +246,21 @@ class VerificationService {
    * @param {string} [options.reason]
    */
   async rejectVerification({ verificationId, adminId, reason = "Document is unclear" }) {
-    const verifications = readVerifications();
-    const index = verifications.findIndex((v) => v.id === verificationId || v.user_id === verificationId);
+    const existing = await this.getVerificationById(verificationId);
 
-    if (index === -1) {
+    if (!existing) {
       throw new Error("Verification record not found.");
     }
 
-    const record = verifications[index];
     const now = new Date().toISOString();
-
-    record.status = "FAILED";
-    record.verified_at = null;
-    record.failure_reason = reason.trim() || "Document is unclear.";
-    record.updated_at = now;
-    record.rejected_by_admin = adminId;
-
-    writeVerifications(verifications);
+    const record = await saveRecord({
+      ...existing,
+      status: "FAILED",
+      verified_at: null,
+      failure_reason: reason.trim() || "Document is unclear.",
+      updated_at: now,
+      rejected_by_admin: adminId
+    });
 
     // Update user table in Supabase
     try {
@@ -333,30 +302,28 @@ class VerificationService {
     const isVerified = normalizedStatus === "VERIFIED";
 
     // 1. Update verification record
-    const verifications = readVerifications();
-    let record = verifications.find((v) => v.user_id === userId);
-
-    if (!record) {
-      record = {
-        id: `ver_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-        user_id: userId,
-        status: normalizedStatus,
-        provider: "MOCK_DEVELOPMENT_KYC",
-        verification_reference: `kyc_mock_${Date.now()}`,
-        documents: [],
-        verified_at: isVerified ? now : null,
-        created_at: now,
-        updated_at: now
-      };
-      verifications.unshift(record);
-    } else {
-      record.status = normalizedStatus;
-      record.verified_at = isVerified ? now : null;
-      record.updated_at = now;
-      if (reason) record.failure_reason = reason;
-      else if (isVerified) record.failure_reason = null;
-    }
-    writeVerifications(verifications);
+    const existing = await findByUserId(userId);
+    const record = await saveRecord(
+      existing
+        ? {
+            ...existing,
+            status: normalizedStatus,
+            verified_at: isVerified ? now : null,
+            updated_at: now,
+            failure_reason: reason || (isVerified ? null : existing.failure_reason)
+          }
+        : {
+            id: `ver_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+            user_id: userId,
+            status: normalizedStatus,
+            provider: "MOCK_DEVELOPMENT_KYC",
+            verification_reference: `kyc_mock_${Date.now()}`,
+            documents: [],
+            verified_at: isVerified ? now : null,
+            created_at: now,
+            updated_at: now
+          }
+    );
 
     // 2. Update users table in Supabase
     try {
@@ -390,7 +357,9 @@ class VerificationService {
    * Admin: List all verifications
    */
   async getAllVerifications() {
-    return readVerifications();
+    const { data, error } = await supabase.from(TABLE).select("*").order("created_at", { ascending: false });
+    if (error) throw new Error(`Failed to load verifications: ${error.message}`);
+    return data || [];
   }
 }
 

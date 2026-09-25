@@ -1,11 +1,16 @@
 import { useState, useEffect } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { API_BASE_URL } from "../config";
+import AppHeader, { PageContainer } from "../components/layout/AppHeader";
+import StatCard, { StatGrid } from "../components/ui/StatCard";
+import { getInitial } from "../utils/initial";
 import "./Dashboard.css";
+import Icon from "../components/ui/Icon";
 
 function AdminDashboard() {
     const navigate = useNavigate();
-    const { user, token, logoutUser } = useAuth();
+    const { token, logoutUser } = useAuth();
 
     const [users, setUsers] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -42,7 +47,7 @@ function AdminDashboard() {
     const fetchUsers = async () => {
         setLoading(true);
         try {
-            const res = await fetch("http://localhost:5000/api/users", {
+            const res = await fetch(`${API_BASE_URL}/api/users`, {
                 headers: {
                     Authorization: `Bearer ${token}`
                 }
@@ -62,7 +67,7 @@ function AdminDashboard() {
     const fetchVerifications = async () => {
         setVerificationsLoading(true);
         try {
-            const res = await fetch("http://localhost:5000/api/verification/all", {
+            const res = await fetch(`${API_BASE_URL}/api/verification/all`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             const data = await res.json();
@@ -79,7 +84,7 @@ function AdminDashboard() {
     const fetchCustomRequests = async () => {
         setCustomRequestsLoading(true);
         try {
-            const res = await fetch("http://localhost:5000/api/service-requests", {
+            const res = await fetch(`${API_BASE_URL}/api/service-requests`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             const data = await res.json();
@@ -97,7 +102,7 @@ function AdminDashboard() {
         setActionMessage("");
         setActionError("");
         try {
-            const res = await fetch("http://localhost:5000/api/verification/mock-result", {
+            const res = await fetch(`${API_BASE_URL}/api/verification/mock-result`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -129,7 +134,7 @@ function AdminDashboard() {
         setDocumentLoading(true);
         setActionError("");
         try {
-            const res = await fetch(`http://localhost:5000/api/admin/verifications/${verificationId}/document/${documentId}`, {
+            const res = await fetch(`${API_BASE_URL}/api/admin/verifications/${verificationId}/document/${documentId}`, {
                 headers: {
                     Authorization: `Bearer ${token}`
                 }
@@ -166,7 +171,7 @@ function AdminDashboard() {
         setActionMessage("");
         setActionError("");
         try {
-            const res = await fetch(`http://localhost:5000/api/admin/verifications/${verificationId}/approve`, {
+            const res = await fetch(`${API_BASE_URL}/api/admin/verifications/${verificationId}/approve`, {
                 method: "PUT",
                 headers: {
                     Authorization: `Bearer ${token}`
@@ -195,7 +200,7 @@ function AdminDashboard() {
         setActionMessage("");
         setActionError("");
         try {
-            const res = await fetch(`http://localhost:5000/api/admin/verifications/${rejectTarget.id}/reject`, {
+            const res = await fetch(`${API_BASE_URL}/api/admin/verifications/${rejectTarget.id}/reject`, {
                 method: "PUT",
                 headers: {
                     "Content-Type": "application/json",
@@ -226,7 +231,7 @@ function AdminDashboard() {
         setShowAuditLogs(true);
         setAuditLogsLoading(true);
         try {
-            const res = await fetch("http://localhost:5000/api/admin/verifications/audit-logs", {
+            const res = await fetch(`${API_BASE_URL}/api/admin/verifications/audit-logs`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             const data = await res.json();
@@ -245,7 +250,7 @@ function AdminDashboard() {
         setActionMessage("");
         setActionError("");
         try {
-            const res = await fetch(`http://localhost:5000/api/users/${userId}/verify`, {
+            const res = await fetch(`${API_BASE_URL}/api/users/${userId}/verify`, {
                 method: "PUT",
                 headers: {
                     "Content-Type": "application/json",
@@ -272,7 +277,7 @@ function AdminDashboard() {
         if (!window.confirm("Are you sure you want to permanently delete this user account?")) return;
 
         try {
-            const res = await fetch(`http://localhost:5000/api/users/${userId}`, {
+            const res = await fetch(`${API_BASE_URL}/api/users/${userId}`, {
                 method: "DELETE",
                 headers: {
                     Authorization: `Bearer ${token}`
@@ -319,84 +324,29 @@ function AdminDashboard() {
     });
 
     return (
-        <div className="dashboard-page" style={{ background: "#f8f9fa", minHeight: "100vh" }}>
+        <div className="dashboard-page">
 
-            {/* ADMIN NAVBAR */}
-            <header className="dashboard-navbar" style={{ background: "#24202b", color: "#ffffff", borderBottom: "1px solid #3d3548" }}>
-                <Link to="/admin-dashboard" className="dashboard-logo">
-                    <div className="mini-leaf-logo">
-                        <span style={{ background: "#ffc107" }}></span>
-                        <span style={{ background: "#ffc107" }}></span>
-                        <span style={{ background: "#ffc107" }}></span>
-                    </div>
-                    <span style={{ color: "#ffffff" }}>SkillNest Admin Portal</span>
-                </Link>
-
-                <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-                    <div style={{
-                        background: "#3d3548",
-                        padding: "6px 14px",
-                        borderRadius: "20px",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "8px",
-                        fontSize: "13px"
-                    }}>
-                        <span style={{
-                            width: "8px",
-                            height: "8px",
-                            borderRadius: "50%",
-                            background: "#28a745",
-                            display: "inline-block"
-                        }}></span>
-                        <strong style={{ color: "#ffc107" }}>SUPER ADMIN</strong>
-                        <span>({user?.email || "admin@skillnest.com"})</span>
-                    </div>
-
-                    <button
-                        onClick={handleLogout}
-                        style={{
-                            padding: "8px 16px",
-                            background: "#dc3545",
-                            border: "none",
-                            borderRadius: "8px",
-                            color: "#ffffff",
-                            fontWeight: "700",
-                            fontSize: "13px",
-                            cursor: "pointer"
-                        }}
-                    >
-                        Sign out
-                    </button>
-                </div>
-            </header>
+            <AppHeader homeTo="/admin-dashboard" label="Admin">
+                <span className="sn-pill">
+                    <span className="sn-dot" />
+                    Super Admin
+                </span>
+                <button onClick={handleLogout} className="sn-btn sn-btn-secondary">
+                    Sign out
+                </button>
+            </AppHeader>
 
             {/* MAIN CONTENT */}
-            <main style={{ maxWidth: "1200px", margin: "0 auto", padding: "30px 20px" }}>
+            <PageContainer>
 
                 {/* HEADER ROW */}
-                <div style={{ marginBottom: "28px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "16px" }}>
+                <div className="sn-page-head">
                     <div>
-                        <span style={{ fontSize: "12px", fontWeight: "800", color: "#c98e1b", textTransform: "uppercase", letterSpacing: "1px" }}>
-                            CONTROL CENTER & VERIFICATION HUB
-                        </span>
-                        <h1 style={{ margin: "4px 0 0 0", color: "#24202b", fontSize: "28px" }}>
-                            Provider & User Management
-                        </h1>
+                        <span className="sn-eyebrow">Control center & verification hub</span>
+                        <h1>Provider & User Management</h1>
                     </div>
 
-                    <button
-                        onClick={fetchUsers}
-                        style={{
-                            padding: "10px 18px",
-                            background: "#ffffff",
-                            border: "1px solid #ebd08d",
-                            borderRadius: "10px",
-                            color: "#835b0a",
-                            fontWeight: "700",
-                            cursor: "pointer"
-                        }}
-                    >
+                    <button onClick={fetchUsers} className="sn-btn sn-btn-secondary">
                         ↻ Refresh Data
                     </button>
                 </div>
@@ -405,10 +355,10 @@ function AdminDashboard() {
                 {actionMessage && (
                     <div style={{
                         padding: "12px 20px",
-                        background: "#e1faea",
-                        border: "1px solid #a3e9be",
+                        background: "var(--success-bg)",
+                        border: "1px solid var(--success-border)",
                         borderRadius: "10px",
-                        color: "#107c39",
+                        color: "var(--success)",
                         fontWeight: "700",
                         marginBottom: "20px"
                     }}>
@@ -419,10 +369,10 @@ function AdminDashboard() {
                 {actionError && (
                     <div style={{
                         padding: "12px 20px",
-                        background: "#ffebeb",
-                        border: "1px solid #ffcccc",
+                        background: "var(--danger-bg)",
+                        border: "1px solid var(--danger-border)",
                         borderRadius: "10px",
-                        color: "#c41c1c",
+                        color: "var(--danger)",
                         fontWeight: "700",
                         marginBottom: "20px"
                     }}>
@@ -431,67 +381,30 @@ function AdminDashboard() {
                 )}
 
                 {/* 3 MAJOR VIEW SWITCHER TABS */}
-                <div style={{
-                    display: "flex",
-                    gap: "12px",
-                    marginBottom: "24px",
-                    borderBottom: "2px solid #e9ecef",
-                    paddingBottom: "12px",
-                    flexWrap: "wrap"
-                }}>
+                <div className="sn-tabs">
                     <button
                         onClick={() => setViewMode("users")}
-                        style={{
-                            padding: "10px 20px",
-                            borderRadius: "10px",
-                            border: "none",
-                            background: viewMode === "users" ? "#24202b" : "#ffffff",
-                            color: viewMode === "users" ? "#ffc107" : "#495057",
-                            fontWeight: "800",
-                            fontSize: "14px",
-                            cursor: "pointer",
-                            boxShadow: viewMode === "users" ? "0 4px 12px rgba(0,0,0,0.15)" : "none"
-                        }}
+                        className={`sn-tab${viewMode === "users" ? " is-active" : ""}`}
                     >
-                        👥 Platform Users ({users.length})
+                        <Icon name="Users" /> Platform Users ({users.length})
                     </button>
                     <button
                         onClick={() => {
                             setViewMode("kyc");
                             fetchVerifications();
                         }}
-                        style={{
-                            padding: "10px 20px",
-                            borderRadius: "10px",
-                            border: "none",
-                            background: viewMode === "kyc" ? "#24202b" : "#ffffff",
-                            color: viewMode === "kyc" ? "#ffc107" : "#495057",
-                            fontWeight: "800",
-                            fontSize: "14px",
-                            cursor: "pointer",
-                            boxShadow: viewMode === "kyc" ? "0 4px 12px rgba(0,0,0,0.15)" : "none"
-                        }}
+                        className={`sn-tab${viewMode === "kyc" ? " is-active" : ""}`}
                     >
-                        🛡️ Provider KYC Submissions ({verifications.length})
+                        <Icon name="ShieldCheck" /> Provider KYC Submissions ({verifications.length})
                     </button>
                     <button
                         onClick={() => {
                             setViewMode("requests");
                             fetchCustomRequests();
                         }}
-                        style={{
-                            padding: "10px 20px",
-                            borderRadius: "10px",
-                            border: "none",
-                            background: viewMode === "requests" ? "#24202b" : "#ffffff",
-                            color: viewMode === "requests" ? "#ffc107" : "#495057",
-                            fontWeight: "800",
-                            fontSize: "14px",
-                            cursor: "pointer",
-                            boxShadow: viewMode === "requests" ? "0 4px 12px rgba(0,0,0,0.15)" : "none"
-                        }}
+                        className={`sn-tab${viewMode === "requests" ? " is-active" : ""}`}
                     >
-                        📋 Custom Service Requests & Proposals ({customRequests.length})
+                        <Icon name="ClipboardList" /> Custom Service Requests & Proposals ({customRequests.length})
                     </button>
                 </div>
 
@@ -499,67 +412,25 @@ function AdminDashboard() {
                 {viewMode === "users" && (
                     <>
                         {/* STATS CARDS */}
-                        <div style={{
-                            display: "grid",
-                            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                            gap: "18px",
-                            marginBottom: "30px"
-                        }}>
-                            <div style={{
-                                background: "#ffffff",
-                                padding: "20px",
-                                borderRadius: "16px",
-                                border: pendingProviders.length > 0 ? "2px solid #e4a62b" : "1px solid #ebd08d",
-                                boxShadow: "0 4px 15px rgba(0,0,0,0.04)"
-                            }}>
-                                <span style={{ fontSize: "12px", fontWeight: "700", color: "#8a7536", textTransform: "uppercase" }}>
-                                    Pending Verifications
-                                </span>
-                                <h2 style={{ margin: "8px 0", fontSize: "32px", color: pendingProviders.length > 0 ? "#c98e1b" : "#24202b" }}>
-                                    {pendingProviders.length}
-                                </h2>
-                                <span style={{ fontSize: "12px", color: pendingProviders.length > 0 ? "#e4a62b" : "#6c757d", fontWeight: "700" }}>
-                                    {pendingProviders.length > 0 ? "⚠️ Requires admin review" : "All providers verified"}
-                                </span>
-                            </div>
-
-                            <div style={{ background: "#ffffff", padding: "20px", borderRadius: "16px", border: "1px solid #ebd08d", boxShadow: "0 4px 15px rgba(0,0,0,0.04)" }}>
-                                <span style={{ fontSize: "12px", fontWeight: "700", color: "#8a7536", textTransform: "uppercase" }}>
-                                    Verified Providers
-                                </span>
-                                <h2 style={{ margin: "8px 0", fontSize: "32px", color: "#107c39" }}>
-                                    {verifiedProviders.length}
-                                </h2>
-                                <span style={{ fontSize: "12px", color: "#6c757d" }}>Active service professionals</span>
-                            </div>
-
-                            <div style={{ background: "#ffffff", padding: "20px", borderRadius: "16px", border: "1px solid #ebd08d", boxShadow: "0 4px 15px rgba(0,0,0,0.04)" }}>
-                                <span style={{ fontSize: "12px", fontWeight: "700", color: "#8a7536", textTransform: "uppercase" }}>
-                                    Total Customers
-                                </span>
-                                <h2 style={{ margin: "8px 0", fontSize: "32px", color: "#24202b" }}>
-                                    {customers.length}
-                                </h2>
-                                <span style={{ fontSize: "12px", color: "#6c757d" }}>Registered service seekers</span>
-                            </div>
-
-                            <div style={{ background: "#ffffff", padding: "20px", borderRadius: "16px", border: "1px solid #ebd08d", boxShadow: "0 4px 15px rgba(0,0,0,0.04)" }}>
-                                <span style={{ fontSize: "12px", fontWeight: "700", color: "#8a7536", textTransform: "uppercase" }}>
-                                    Total Platform Users
-                                </span>
-                                <h2 style={{ margin: "8px 0", fontSize: "32px", color: "#24202b" }}>
-                                    {users.length}
-                                </h2>
-                                <span style={{ fontSize: "12px", color: "#6c757d" }}>Across all accounts</span>
-                            </div>
-                        </div>
+                        <StatGrid>
+                            <StatCard
+                                label="Pending verifications"
+                                value={pendingProviders.length}
+                                hint={pendingProviders.length > 0 ? "Requires admin review" : "All providers verified"}
+                                tone={pendingProviders.length > 0 ? "accent" : "default"}
+                                highlight={pendingProviders.length > 0}
+                            />
+                            <StatCard label="Verified providers" value={verifiedProviders.length} hint="Active service professionals" tone="success" />
+                            <StatCard label="Total customers" value={customers.length} hint="Registered service seekers" />
+                            <StatCard label="Total platform users" value={users.length} hint="Across all accounts" />
+                        </StatGrid>
 
                         {/* TABS & SEARCH */}
                         <div style={{
-                            background: "#ffffff",
+                            background: "var(--surface)",
                             borderRadius: "16px",
                             padding: "20px",
-                            border: "1px solid #ebd08d",
+                            border: "1px solid var(--border)",
                             marginBottom: "24px",
                             display: "flex",
                             justifyContent: "space-between",
@@ -573,10 +444,10 @@ function AdminDashboard() {
                                     style={{
                                         padding: "9px 18px",
                                         borderRadius: "20px",
-                                        border: filterTab === "pending-providers" ? "2px solid #c98e1b" : "1px solid #ebd08d",
-                                        background: filterTab === "pending-providers" ? "#c98e1b" : "#ffffff",
-                                        color: filterTab === "pending-providers" ? "#ffffff" : "#68501e",
-                                        fontWeight: "800",
+                                        border: filterTab === "pending-providers" ? "2px solid var(--accent)" : "1px solid var(--border)",
+                                        background: filterTab === "pending-providers" ? "var(--primary)" : "var(--surface)",
+                                        color: filterTab === "pending-providers" ? "var(--on-primary)" : "var(--text-2)",
+                                        fontWeight: "700",
                                         fontSize: "13px",
                                         cursor: "pointer"
                                     }}
@@ -589,10 +460,10 @@ function AdminDashboard() {
                                     style={{
                                         padding: "9px 18px",
                                         borderRadius: "20px",
-                                        border: filterTab === "verified-providers" ? "2px solid #c98e1b" : "1px solid #ebd08d",
-                                        background: filterTab === "verified-providers" ? "#c98e1b" : "#ffffff",
-                                        color: filterTab === "verified-providers" ? "#ffffff" : "#68501e",
-                                        fontWeight: "800",
+                                        border: filterTab === "verified-providers" ? "2px solid var(--accent)" : "1px solid var(--border)",
+                                        background: filterTab === "verified-providers" ? "var(--primary)" : "var(--surface)",
+                                        color: filterTab === "verified-providers" ? "var(--on-primary)" : "var(--text-2)",
+                                        fontWeight: "700",
                                         fontSize: "13px",
                                         cursor: "pointer"
                                     }}
@@ -605,10 +476,10 @@ function AdminDashboard() {
                                     style={{
                                         padding: "9px 18px",
                                         borderRadius: "20px",
-                                        border: filterTab === "customers" ? "2px solid #c98e1b" : "1px solid #ebd08d",
-                                        background: filterTab === "customers" ? "#c98e1b" : "#ffffff",
-                                        color: filterTab === "customers" ? "#ffffff" : "#68501e",
-                                        fontWeight: "800",
+                                        border: filterTab === "customers" ? "2px solid var(--accent)" : "1px solid var(--border)",
+                                        background: filterTab === "customers" ? "var(--primary)" : "var(--surface)",
+                                        color: filterTab === "customers" ? "var(--on-primary)" : "var(--text-2)",
+                                        fontWeight: "700",
                                         fontSize: "13px",
                                         cursor: "pointer"
                                     }}
@@ -621,10 +492,10 @@ function AdminDashboard() {
                                     style={{
                                         padding: "9px 18px",
                                         borderRadius: "20px",
-                                        border: filterTab === "all" ? "2px solid #c98e1b" : "1px solid #ebd08d",
-                                        background: filterTab === "all" ? "#c98e1b" : "#ffffff",
-                                        color: filterTab === "all" ? "#ffffff" : "#68501e",
-                                        fontWeight: "800",
+                                        border: filterTab === "all" ? "2px solid var(--accent)" : "1px solid var(--border)",
+                                        background: filterTab === "all" ? "var(--primary)" : "var(--surface)",
+                                        color: filterTab === "all" ? "var(--on-primary)" : "var(--text-2)",
+                                        fontWeight: "700",
                                         fontSize: "13px",
                                         cursor: "pointer"
                                     }}
@@ -643,7 +514,7 @@ function AdminDashboard() {
                                         width: "100%",
                                         padding: "10px 14px",
                                         borderRadius: "10px",
-                                        border: "1px solid #ebd08d",
+                                        border: "1px solid var(--border)",
                                         fontSize: "13px",
                                         outline: "none"
                                     }}
@@ -653,20 +524,20 @@ function AdminDashboard() {
 
                         {/* USER / PROVIDER LIST */}
                         {loading ? (
-                            <div style={{ textAlign: "center", padding: "50px 0", color: "#8a7536" }}>
+                            <div style={{ textAlign: "center", padding: "50px 0", color: "var(--text-3)" }}>
                                 Loading SkillNest database records...
                             </div>
                         ) : displayedUsers.length === 0 ? (
                             <div style={{
                                 textAlign: "center",
                                 padding: "50px 20px",
-                                background: "#ffffff",
+                                background: "var(--surface)",
                                 borderRadius: "16px",
-                                border: "1px dashed #ebd08d"
+                                border: "1px dashed var(--border)"
                             }}>
-                                <span style={{ fontSize: "36px" }}>🔍</span>
-                                <h3 style={{ marginTop: "12px", color: "#382d12" }}>No users found</h3>
-                                <p style={{ color: "#7a6b47", fontSize: "14px" }}>
+                                <span style={{ fontSize: "36px" }}><Icon name="Search" /></span>
+                                <h3 style={{ marginTop: "12px", color: "var(--text)" }}>No users found</h3>
+                                <p style={{ color: "var(--text-3)", fontSize: "14px" }}>
                                     {filterTab === "pending-providers"
                                         ? "All provider applications have been reviewed and approved!"
                                         : "No records match your selected filter."}
@@ -682,16 +553,16 @@ function AdminDashboard() {
                                         <div
                                             key={u.user_id}
                                             style={{
-                                                background: "#ffffff",
+                                                background: "var(--surface)",
                                                 borderRadius: "16px",
                                                 padding: "20px",
-                                                border: isPending ? "2px solid #e4a62b" : "1px solid #f1e0a8",
+                                                border: isPending ? "2px solid var(--accent)" : "1px solid var(--border)",
                                                 display: "flex",
                                                 alignItems: "center",
                                                 justifyContent: "space-between",
                                                 flexWrap: "wrap",
                                                 gap: "16px",
-                                                boxShadow: "0 4px 15px rgba(0,0,0,0.03)"
+                                                boxShadow: "0 4px 15px rgba(0, 0, 0, 0.03)"
                                             }}
                                         >
                                             <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
@@ -699,34 +570,34 @@ function AdminDashboard() {
                                                     width: "50px",
                                                     height: "50px",
                                                     borderRadius: "14px",
-                                                    background: isPending ? "#fff4cc" : "#f1f3f5",
+                                                    background: isPending ? "var(--accent-soft)" : "var(--surface-2)",
                                                     display: "flex",
                                                     alignItems: "center",
                                                     justifyContent: "center",
                                                     fontSize: "22px",
-                                                    fontWeight: "800",
-                                                    color: "#835b0a"
+                                                    fontWeight: "700",
+                                                    color: "var(--text-2)"
                                                 }}>
-                                                    {u.full_name ? u.full_name.charAt(0).toUpperCase() : "U"}
+                                                    {getInitial(u.full_name)}
                                                 </div>
 
                                                 <div>
                                                     <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                                                        <h3 style={{ margin: 0, fontSize: "17px", color: "#24202b" }}>
+                                                        <h3 style={{ margin: 0, fontSize: "17px", color: "var(--text)" }}>
                                                             {u.full_name || "Unnamed User"}
                                                         </h3>
                                                         <span style={{
                                                             padding: "2px 8px",
                                                             borderRadius: "12px",
                                                             fontSize: "11px",
-                                                            fontWeight: "800",
+                                                            fontWeight: "700",
                                                             textTransform: "uppercase",
                                                             background:
-                                                                u.role === "admin" ? "#24202b" :
-                                                                u.role === "provider" ? "#e6f4ea" : "#e8f0fe",
+                                                                u.role === "admin" ? "var(--accent-soft)" :
+                                                                u.role === "provider" ? "var(--success-bg)" : "var(--info-bg)",
                                                             color:
-                                                                u.role === "admin" ? "#ffc107" :
-                                                                u.role === "provider" ? "#137333" : "#1a73e8"
+                                                                u.role === "admin" ? "var(--accent-text)" :
+                                                                u.role === "provider" ? "var(--success)" : "var(--info)"
                                                         }}>
                                                             {u.role}
                                                         </span>
@@ -736,22 +607,22 @@ function AdminDashboard() {
                                                                 padding: "2px 8px",
                                                                 borderRadius: "12px",
                                                                 fontSize: "11px",
-                                                                fontWeight: "800",
+                                                                fontWeight: "700",
                                                                 textTransform: "uppercase",
-                                                                background: u.is_verified ? "#e1faea" : "#fff4cc",
-                                                                color: u.is_verified ? "#107c39" : "#916a00"
+                                                                background: u.is_verified ? "var(--success-bg)" : "var(--accent-soft)",
+                                                                color: u.is_verified ? "var(--success)" : "var(--text-2)"
                                                             }}>
-                                                                {u.is_verified ? "✓ Verified" : "⏳ Pending Review"}
+                                                                {u.is_verified ? "✓ Verified" : <><Icon name="Hourglass" /> Pending Review</>}
                                                             </span>
                                                         )}
                                                     </div>
 
-                                                    <p style={{ margin: "4px 0 0 0", fontSize: "13px", color: "#6c757d" }}>
-                                                        ✉️ {u.email} {u.phone ? `· 📞 ${u.phone}` : ""}
+                                                    <p style={{ margin: "4px 0 0 0", fontSize: "13px", color: "var(--text-2)" }}>
+                                                        <Icon name="Mail" /> {u.email} {u.phone && <>· <Icon name="Phone" /> {u.phone}</>}
                                                     </p>
                                                     {u.address && (
-                                                        <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "#8a7536" }}>
-                                                            📍 {u.address}
+                                                        <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "var(--text-3)" }}>
+                                                            <Icon name="MapPin" /> {u.address}
                                                         </p>
                                                     )}
 
@@ -763,7 +634,7 @@ function AdminDashboard() {
                                                         if (docs.length > 0) {
                                                             return (
                                                                 <div style={{ marginTop: "10px", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
-                                                                    <span style={{ fontSize: "11px", fontWeight: "800", color: "#835b0a", textTransform: "uppercase" }}>
+                                                                    <span style={{ fontSize: "11px", fontWeight: "700", color: "var(--text-2)", textTransform: "uppercase" }}>
                                                                         Uploaded Document:
                                                                     </span>
                                                                     {docs.map((doc) => (
@@ -776,30 +647,30 @@ function AdminDashboard() {
                                                                                 gap: "6px",
                                                                                 padding: "5px 12px",
                                                                                 borderRadius: "8px",
-                                                                                border: "1px solid #ebd08d",
-                                                                                background: "#fff9e6",
-                                                                                color: "#835b0a",
+                                                                                border: "1px solid var(--border)",
+                                                                                background: "var(--surface-2)",
+                                                                                color: "var(--text-2)",
                                                                                 fontSize: "12px",
                                                                                 fontWeight: "700",
                                                                                 cursor: "pointer",
-                                                                                boxShadow: "0 2px 6px rgba(131, 91, 10, 0.08)",
+                                                                                boxShadow: "0 2px 6px rgba(0, 0, 0, 0.08)",
                                                                                 transition: "all 0.2s ease"
                                                                             }}
                                                                             title="Click to securely inspect this verification document"
                                                                         >
-                                                                            <span>📄 {doc.document_type || "ID Proof"}:</span>
-                                                                            <span style={{ color: "#382d12", maxWidth: "200px", textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }}>
+                                                                            <span><Icon name="FileText" /> {doc.document_type || "ID Proof"}:</span>
+                                                                            <span style={{ color: "var(--text)", maxWidth: "200px", textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }}>
                                                                                 {doc.original_name}
                                                                             </span>
                                                                             <span style={{
                                                                                 padding: "2px 6px",
                                                                                 borderRadius: "4px",
-                                                                                background: "#c98e1b",
-                                                                                color: "#ffffff",
+                                                                                background: "var(--primary)",
+                                                                                color: "var(--on-primary)",
                                                                                 fontSize: "11px",
-                                                                                fontWeight: "800"
+                                                                                fontWeight: "700"
                                                                             }}>
-                                                                                👁️ View
+                                                                                <Icon name="Eye" /> View
                                                                             </span>
                                                                         </button>
                                                                     ))}
@@ -809,8 +680,8 @@ function AdminDashboard() {
 
                                                         if (isPending) {
                                                             return (
-                                                                <div style={{ marginTop: "8px", fontSize: "12px", color: "#b45309", display: "flex", alignItems: "center", gap: "5px" }}>
-                                                                    <span>⚠️</span>
+                                                                <div style={{ marginTop: "8px", fontSize: "12px", color: "var(--warning)", display: "flex", alignItems: "center", gap: "5px" }}>
+                                                                    <span><Icon name="TriangleAlert" /></span>
                                                                     <span>No verification document uploaded yet</span>
                                                                 </div>
                                                             );
@@ -828,14 +699,14 @@ function AdminDashboard() {
                                                         onClick={() => handleVerifyProvider(u.user_id, true)}
                                                         style={{
                                                             padding: "9px 18px",
-                                                            background: "linear-gradient(135deg, #28a745, #1e7e34)",
-                                                            color: "#ffffff",
+                                                            background: "var(--success)",
+                                                            color: "var(--on-primary)",
                                                             border: "none",
                                                             borderRadius: "10px",
                                                             fontWeight: "700",
                                                             fontSize: "13px",
                                                             cursor: "pointer",
-                                                            boxShadow: "0 4px 10px rgba(40,167,69,0.25)"
+                                                            boxShadow: "0 4px 10px color-mix(in srgb, var(--success) 25%, transparent)"
                                                         }}
                                                     >
                                                         ✓ Verify & Approve Provider
@@ -847,9 +718,9 @@ function AdminDashboard() {
                                                         onClick={() => handleVerifyProvider(u.user_id, false)}
                                                         style={{
                                                             padding: "8px 14px",
-                                                            background: "#fff2f2",
-                                                            color: "#dc3545",
-                                                            border: "1px solid #ffcccc",
+                                                            background: "var(--danger-bg)",
+                                                            color: "var(--danger)",
+                                                            border: "1px solid var(--danger-border)",
                                                             borderRadius: "8px",
                                                             fontWeight: "600",
                                                             fontSize: "12px",
@@ -865,16 +736,16 @@ function AdminDashboard() {
                                                         onClick={() => handleDeleteUser(u.user_id)}
                                                         style={{
                                                             padding: "8px 12px",
-                                                            background: "#f8f9fa",
-                                                            color: "#dc3545",
-                                                            border: "1px solid #e9ecef",
+                                                            background: "var(--surface)",
+                                                            color: "var(--danger)",
+                                                            border: "1px solid var(--border)",
                                                             borderRadius: "8px",
                                                             fontSize: "13px",
                                                             cursor: "pointer"
                                                         }}
                                                         title="Delete User"
                                                     >
-                                                        🗑
+                                                        <Icon name="Trash2" />
                                                     </button>
                                                 )}
                                             </div>
@@ -889,39 +760,16 @@ function AdminDashboard() {
                 {/* VIEW 2: KYC IDENTITY VERIFICATIONS */}
                 {viewMode === "kyc" && (
                     <div>
-                        <div style={{
-                            display: "grid",
-                            gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-                            gap: "18px",
-                            marginBottom: "24px"
-                        }}>
-                            <div style={{ background: "#ffffff", padding: "20px", borderRadius: "14px", border: "1px solid #e2e8f0" }}>
-                                <span style={{ fontSize: "12px", fontWeight: "700", color: "#64748b" }}>TOTAL KYC RECORDS</span>
-                                <h2 style={{ margin: "6px 0 0 0", fontSize: "28px", color: "#1e293b" }}>{verifications.length}</h2>
-                            </div>
-                            <div style={{ background: "#ffffff", padding: "20px", borderRadius: "14px", border: "1px solid #86efac" }}>
-                                <span style={{ fontSize: "12px", fontWeight: "700", color: "#16a34a" }}>VERIFIED PROVIDERS</span>
-                                <h2 style={{ margin: "6px 0 0 0", fontSize: "28px", color: "#15803d" }}>
-                                    {verifications.filter((v) => v.status === "VERIFIED").length}
-                                </h2>
-                            </div>
-                            <div style={{ background: "#ffffff", padding: "20px", borderRadius: "14px", border: "1px solid #fde047" }}>
-                                <span style={{ fontSize: "12px", fontWeight: "700", color: "#ca8a04" }}>PENDING VERIFICATION</span>
-                                <h2 style={{ margin: "6px 0 0 0", fontSize: "28px", color: "#a16207" }}>
-                                    {verifications.filter((v) => v.status === "PENDING").length}
-                                </h2>
-                            </div>
-                            <div style={{ background: "#ffffff", padding: "20px", borderRadius: "14px", border: "1px solid #fca5a5" }}>
-                                <span style={{ fontSize: "12px", fontWeight: "700", color: "#dc2626" }}>FAILED / REJECTED</span>
-                                <h2 style={{ margin: "6px 0 0 0", fontSize: "28px", color: "#b91c1c" }}>
-                                    {verifications.filter((v) => v.status === "FAILED").length}
-                                </h2>
-                            </div>
-                        </div>
+                        <StatGrid>
+                            <StatCard label="Total KYC records" value={verifications.length} tone="info" />
+                            <StatCard label="Verified providers" value={verifications.filter((v) => v.status === "VERIFIED").length} tone="success" />
+                            <StatCard label="Pending verification" value={verifications.filter((v) => v.status === "PENDING").length} tone="accent" />
+                            <StatCard label="Failed / rejected" value={verifications.filter((v) => v.status === "FAILED").length} tone="danger" />
+                        </StatGrid>
 
                         {/* Top action bar for KYC */}
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "10px" }}>
-                            <span style={{ fontSize: "14px", fontWeight: "700", color: "#334155" }}>
+                            <span style={{ fontSize: "14px", fontWeight: "700", color: "var(--text-2)" }}>
                                 Provider Identity Verifications & Sensitive Document Vault
                             </span>
                             <button
@@ -929,9 +777,9 @@ function AdminDashboard() {
                                 style={{
                                     padding: "8px 16px",
                                     borderRadius: "8px",
-                                    background: "#f1f5f9",
-                                    border: "1px solid #cbd5e1",
-                                    color: "#334155",
+                                    background: "var(--info-bg)",
+                                    border: "1px solid var(--info-border)",
+                                    color: "var(--text-2)",
                                     fontSize: "12.5px",
                                     fontWeight: "700",
                                     cursor: "pointer",
@@ -940,23 +788,23 @@ function AdminDashboard() {
                                     gap: "6px"
                                 }}
                             >
-                                📜 View Document Access Audit Logs
+                                <Icon name="ScrollText" /> View Document Access Audit Logs
                             </button>
                         </div>
 
                         {verificationsLoading ? (
-                            <div style={{ textAlign: "center", padding: "40px", color: "#64748b" }}>Loading KYC verifications...</div>
+                            <div style={{ textAlign: "center", padding: "40px", color: "var(--text-2)" }}>Loading KYC verifications...</div>
                         ) : verifications.length === 0 ? (
-                            <div style={{ textAlign: "center", padding: "50px 20px", background: "#ffffff", borderRadius: "14px", border: "1px dashed #cbd5e1" }}>
-                                <span style={{ fontSize: "32px" }}>🛡️</span>
-                                <h3 style={{ marginTop: "10px", color: "#334155" }}>No Verification Records Yet</h3>
-                                <p style={{ color: "#64748b", fontSize: "13.5px" }}>Providers will appear here once they initiate their identity verification.</p>
+                            <div style={{ textAlign: "center", padding: "50px 20px", background: "var(--surface)", borderRadius: "14px", border: "1px dashed var(--info-border)" }}>
+                                <span style={{ fontSize: "32px" }}><Icon name="ShieldCheck" /></span>
+                                <h3 style={{ marginTop: "10px", color: "var(--text-2)" }}>No Verification Records Yet</h3>
+                                <p style={{ color: "var(--text-2)", fontSize: "13.5px" }}>Providers will appear here once they initiate their identity verification.</p>
                             </div>
                         ) : (
-                            <div style={{ background: "#ffffff", borderRadius: "14px", border: "1px solid #e2e8f0", overflow: "hidden" }}>
+                            <div style={{ background: "var(--surface)", borderRadius: "14px", border: "1px solid var(--info-border)", overflow: "hidden" }}>
                                 <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
                                     <thead>
-                                        <tr style={{ background: "#f8fafc", borderBottom: "2px solid #e2e8f0", fontSize: "12px", color: "#475569" }}>
+                                        <tr style={{ background: "var(--info-bg)", borderBottom: "2px solid var(--info-border)", fontSize: "12px", color: "var(--text-2)" }}>
                                             <th style={{ padding: "14px 18px" }}>PROVIDER</th>
                                             <th style={{ padding: "14px 18px" }}>LOCATION</th>
                                             <th style={{ padding: "14px 18px" }}>STATUS</th>
@@ -976,39 +824,39 @@ function AdminDashboard() {
                                             return (
                                                 <tr
                                                     key={v.id}
-                                                    style={{ borderBottom: "1px solid #f1f5f9", fontSize: "13.5px", transition: "background 0.2s" }}
+                                                    style={{ borderBottom: "1px solid var(--info-border)", fontSize: "13.5px", transition: "background 0.2s" }}
                                                 >
                                                     <td style={{ padding: "14px 18px" }}>
-                                                        <div style={{ fontWeight: "700", color: "#0f172a" }}>
+                                                        <div style={{ fontWeight: "700", color: "var(--text)" }}>
                                                             {matchingUser ? matchingUser.full_name : `Provider (${v.user_id.substring(0, 8)}...)`}
                                                         </div>
-                                                        <div style={{ fontSize: "11.5px", color: "#64748b" }}>
+                                                        <div style={{ fontSize: "11.5px", color: "var(--text-2)" }}>
                                                             {matchingUser?.email}
                                                         </div>
                                                     </td>
-                                                    <td style={{ padding: "14px 18px", color: "#334155" }}>
-                                                        📍 {providerLocation}
+                                                    <td style={{ padding: "14px 18px", color: "var(--text-2)" }}>
+                                                        <Icon name="MapPin" /> {providerLocation}
                                                     </td>
                                                     <td style={{ padding: "14px 18px" }}>
                                                         <span style={{
                                                             padding: "4px 10px",
                                                             borderRadius: "12px",
                                                             fontSize: "11px",
-                                                            fontWeight: "800",
+                                                            fontWeight: "700",
                                                             textTransform: "uppercase",
-                                                            background: isVerified ? "#dcfce7" : isPending ? "#fef9c3" : "#fee2e2",
-                                                            color: isVerified ? "#15803d" : isPending ? "#854d0e" : "#991b1b"
+                                                            background: isVerified ? "var(--success-bg)" : isPending ? "var(--accent-soft)" : "var(--danger-bg)",
+                                                            color: isVerified ? "var(--success)" : isPending ? "var(--warning)" : "var(--danger)"
                                                         }}>
                                                             {v.status}
                                                         </span>
                                                     </td>
-                                                    <td style={{ padding: "14px 18px", color: "#64748b", fontSize: "12.5px" }}>
+                                                    <td style={{ padding: "14px 18px", color: "var(--text-2)", fontSize: "12.5px" }}>
                                                         {docCount > 0 ? (
-                                                            <span style={{ color: "#2563eb", fontWeight: "700" }}>
-                                                                📄 {docCount} uploaded
+                                                            <span style={{ color: "var(--info)", fontWeight: "700" }}>
+                                                                <Icon name="FileText" /> {docCount} uploaded
                                                             </span>
                                                         ) : (
-                                                            <span style={{ color: "#94a3b8" }}>None attached</span>
+                                                            <span style={{ color: "var(--text-3)" }}>None attached</span>
                                                         )}
                                                     </td>
                                                     <td style={{ padding: "14px 18px", textAlign: "right" }}>
@@ -1017,15 +865,15 @@ function AdminDashboard() {
                                                             style={{
                                                                 padding: "7px 14px",
                                                                 borderRadius: "8px",
-                                                                background: "#24202b",
-                                                                color: "#ffc107",
+                                                                background: "var(--primary)",
+                                                                color: "var(--on-primary)",
                                                                 border: "none",
                                                                 fontWeight: "700",
                                                                 fontSize: "12px",
                                                                 cursor: "pointer"
                                                             }}
                                                         >
-                                                            🔍 View Details
+                                                            <Icon name="Search" /> View Details
                                                         </button>
                                                     </td>
                                                 </tr>
@@ -1042,37 +890,19 @@ function AdminDashboard() {
                 {/* VIEW 3: CUSTOM SERVICE REQUESTS & PROPOSALS */}
                 {viewMode === "requests" && (
                     <div>
-                        <div style={{
-                            display: "grid",
-                            gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-                            gap: "18px",
-                            marginBottom: "24px"
-                        }}>
-                            <div style={{ background: "#ffffff", padding: "20px", borderRadius: "14px", border: "1px solid #e2e8f0" }}>
-                                <span style={{ fontSize: "12px", fontWeight: "700", color: "#64748b" }}>TOTAL CUSTOM REQUESTS</span>
-                                <h2 style={{ margin: "6px 0 0 0", fontSize: "28px", color: "#1e293b" }}>{customRequests.length}</h2>
-                            </div>
-                            <div style={{ background: "#ffffff", padding: "20px", borderRadius: "14px", border: "1px solid #93c5fd" }}>
-                                <span style={{ fontSize: "12px", fontWeight: "700", color: "#2563eb" }}>OPEN FOR QUOTES</span>
-                                <h2 style={{ margin: "6px 0 0 0", fontSize: "28px", color: "#1d4ed8" }}>
-                                    {customRequests.filter((r) => r.status === "open").length}
-                                </h2>
-                            </div>
-                            <div style={{ background: "#ffffff", padding: "20px", borderRadius: "14px", border: "1px solid #86efac" }}>
-                                <span style={{ fontSize: "12px", fontWeight: "700", color: "#16a34a" }}>ACCEPTED & BOOKED</span>
-                                <h2 style={{ margin: "6px 0 0 0", fontSize: "28px", color: "#15803d" }}>
-                                    {customRequests.filter((r) => r.status === "accepted").length}
-                                </h2>
-                            </div>
-                        </div>
+                        <StatGrid>
+                            <StatCard label="Total custom requests" value={customRequests.length} tone="info" />
+                            <StatCard label="Open for quotes" value={customRequests.filter((r) => ["open", "responded"].includes((r.status || "").toLowerCase())).length} tone="info" />
+                            <StatCard label="Accepted & booked" value={customRequests.filter((r) => r.status === "accepted").length} tone="success" />
+                        </StatGrid>
 
                         {customRequestsLoading ? (
-                            <div style={{ textAlign: "center", padding: "40px", color: "#64748b" }}>Loading custom requests...</div>
+                            <div style={{ textAlign: "center", padding: "40px", color: "var(--text-2)" }}>Loading custom requests...</div>
                         ) : customRequests.length === 0 ? (
-                            <div style={{ textAlign: "center", padding: "50px 20px", background: "#ffffff", borderRadius: "14px", border: "1px dashed #cbd5e1" }}>
-                                <span style={{ fontSize: "32px" }}>📋</span>
-                                <h3 style={{ marginTop: "10px", color: "#334155" }}>No Custom Requests Yet</h3>
-                                <p style={{ color: "#64748b", fontSize: "13.5px" }}>Customer custom requirements will appear here once posted.</p>
+                            <div style={{ textAlign: "center", padding: "50px 20px", background: "var(--surface)", borderRadius: "14px", border: "1px dashed var(--info-border)" }}>
+                                <span style={{ fontSize: "32px" }}><Icon name="ClipboardList" /></span>
+                                <h3 style={{ marginTop: "10px", color: "var(--text-2)" }}>No Custom Requests Yet</h3>
+                                <p style={{ color: "var(--text-2)", fontSize: "13.5px" }}>Customer custom requirements will appear here once posted.</p>
                             </div>
                         ) : (
                             <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
@@ -1080,17 +910,17 @@ function AdminDashboard() {
                                     <div
                                         key={req.id}
                                         style={{
-                                            background: "#ffffff",
-                                            borderRadius: "14px",
+                                            background: "var(--surface)",
+                                            borderRadius: "16px",
                                             padding: "20px",
-                                            border: "1px solid #e2e8f0",
-                                            boxShadow: "0 1px 3px rgba(0,0,0,0.04)"
+                                            border: "1px solid var(--info-border)",
+                                            boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)"
                                         }}
                                     >
                                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "10px" }}>
                                             <div>
                                                 <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
-                                                    <h3 style={{ margin: 0, fontSize: "17px", color: "#0f172a" }}>{req.title}</h3>
+                                                    <h3 style={{ margin: 0, fontSize: "17px", color: "var(--text)" }}>{req.title}</h3>
                                                     <span
                                                         style={{
                                                             fontSize: "11px",
@@ -1098,33 +928,33 @@ function AdminDashboard() {
                                                             borderRadius: "12px",
                                                             fontWeight: "700",
                                                             textTransform: "uppercase",
-                                                            background: req.status === "open" ? "#dbeafe" : req.status === "accepted" ? "#dcfce7" : "#f1f5f9",
-                                                            color: req.status === "open" ? "#1d4ed8" : req.status === "accepted" ? "#15803d" : "#475569"
+                                                            background: req.status === "open" ? "var(--info-bg)" : req.status === "accepted" ? "var(--success-bg)" : "var(--info-bg)",
+                                                            color: req.status === "open" ? "var(--info)" : req.status === "accepted" ? "var(--success)" : "var(--text-2)"
                                                         }}
                                                     >
                                                         {req.status}
                                                     </span>
                                                 </div>
-                                                <p style={{ margin: "4px 0 10px 0", color: "#475569", fontSize: "13.5px" }}>
+                                                <p style={{ margin: "4px 0 10px 0", color: "var(--text-2)", fontSize: "13.5px" }}>
                                                     {req.description}
                                                 </p>
-                                                <div style={{ display: "flex", gap: "14px", fontSize: "12.5px", color: "#64748b", flexWrap: "wrap" }}>
-                                                    <span>👤 <strong>Customer:</strong> {req.customer_name} ({req.customer_email})</span>
-                                                    <span>🏷️ <strong>Category:</strong> {req.category_name || "General"}</span>
-                                                    <span>💰 <strong>Budget:</strong> {req.budget_max ? `Up to ₹${req.budget_max}` : "Flexible"}</span>
-                                                    {req.preferred_date && <span>📅 <strong>Date:</strong> {req.preferred_date}</span>}
-                                                    <span>⏰ <strong>Posted:</strong> {new Date(req.created_at).toLocaleDateString()}</span>
+                                                <div style={{ display: "flex", gap: "14px", fontSize: "12.5px", color: "var(--text-2)", flexWrap: "wrap" }}>
+                                                    <span><Icon name="User" /> <strong>Customer:</strong> {req.customer_name} ({req.customer_email})</span>
+                                                    <span><Icon name="Tag" /> <strong>Category:</strong> {req.category_name || "General"}</span>
+                                                    <span><Icon name="Wallet" /> <strong>Budget:</strong> {req.budget_max ? `Up to ₹${req.budget_max}` : "Flexible"}</span>
+                                                    {req.preferred_date && <span><Icon name="Calendar" /> <strong>Date:</strong> {req.preferred_date}</span>}
+                                                    <span><Icon name="AlarmClock" /> <strong>Posted:</strong> {new Date(req.created_at).toLocaleDateString()}</span>
                                                 </div>
                                             </div>
                                         </div>
 
                                         {/* Proposals submitted by providers */}
-                                        <div style={{ marginTop: "14px", borderTop: "1px dashed #e2e8f0", paddingTop: "12px" }}>
-                                            <span style={{ fontSize: "13px", fontWeight: "700", color: "#334155" }}>
+                                        <div style={{ marginTop: "14px", borderTop: "1px dashed var(--info-border)", paddingTop: "12px" }}>
+                                            <span style={{ fontSize: "13px", fontWeight: "700", color: "var(--text-2)" }}>
                                                 Provider Proposals ({req.responses ? req.responses.length : 0})
                                             </span>
                                             {(!req.responses || req.responses.length === 0) ? (
-                                                <p style={{ margin: "6px 0 0 0", fontSize: "12px", color: "#94a3b8", fontStyle: "italic" }}>
+                                                <p style={{ margin: "6px 0 0 0", fontSize: "12px", color: "var(--text-3)", fontStyle: "italic" }}>
                                                     No quotes submitted by providers yet.
                                                 </p>
                                             ) : (
@@ -1137,8 +967,8 @@ function AdminDashboard() {
                                                                 style={{
                                                                     padding: "10px 14px",
                                                                     borderRadius: "8px",
-                                                                    background: isSelected ? "#f0fdf4" : "#f8fafc",
-                                                                    border: isSelected ? "1px solid #86efac" : "1px solid #e2e8f0",
+                                                                    background: isSelected ? "var(--success-bg)" : "var(--info-bg)",
+                                                                    border: isSelected ? "1px solid var(--success-border)" : "1px solid var(--info-border)",
                                                                     display: "flex",
                                                                     justifyContent: "space-between",
                                                                     alignItems: "center",
@@ -1147,23 +977,23 @@ function AdminDashboard() {
                                                                 }}
                                                             >
                                                                 <div>
-                                                                    <strong style={{ color: "#1e293b", fontSize: "13px" }}>
+                                                                    <strong style={{ color: "var(--info)", fontSize: "13px" }}>
                                                                         {resp.provider_name}
                                                                     </strong>
-                                                                    <span style={{ marginLeft: "8px", fontWeight: "800", color: "#c98e1b" }}>
+                                                                    <span style={{ marginLeft: "8px", fontWeight: "700", color: "var(--accent-text)" }}>
                                                                         ₹{resp.quote_price}
                                                                     </span>
                                                                     {resp.turnaround_days && (
-                                                                        <span style={{ marginLeft: "8px", fontSize: "11px", color: "#64748b" }}>
+                                                                        <span style={{ marginLeft: "8px", fontSize: "11px", color: "var(--text-2)" }}>
                                                                             ({resp.turnaround_days} days)
                                                                         </span>
                                                                     )}
                                                                     {isSelected && (
-                                                                        <span style={{ marginLeft: "8px", fontSize: "11px", color: "#15803d", fontWeight: "700", background: "#dcfce7", padding: "2px 6px", borderRadius: "4px" }}>
+                                                                        <span style={{ marginLeft: "8px", fontSize: "11px", color: "var(--success)", fontWeight: "700", background: "var(--success-bg)", padding: "2px 6px", borderRadius: "4px" }}>
                                                                             ✓ BOOKED
                                                                         </span>
                                                                     )}
-                                                                    <p style={{ margin: "3px 0 0 0", fontSize: "12px", color: "#475569" }}>
+                                                                    <p style={{ margin: "3px 0 0 0", fontSize: "12px", color: "var(--text-2)" }}>
                                                                         "{resp.proposal_message}"
                                                                     </p>
                                                                 </div>
@@ -1179,7 +1009,7 @@ function AdminDashboard() {
                         )}
                     </div>
                 )}
-            </main>
+            </PageContainer>
 
             {/* FEATURE 2: PROVIDER DETAILS MODAL */}
             {selectedVerification && (() => {
@@ -1197,8 +1027,8 @@ function AdminDashboard() {
                             left: 0,
                             width: "100vw",
                             height: "100vh",
-                            background: "rgba(15, 23, 42, 0.65)",
-                            backdropFilter: "blur(5px)",
+                            background: "rgba(0, 0, 0, 0.55)",
+                            backdropFilter: "blur(6px)",
                             display: "flex",
                             alignItems: "center",
                             justifyContent: "center",
@@ -1209,71 +1039,71 @@ function AdminDashboard() {
                     >
                         <div
                             style={{
-                                background: "#ffffff",
-                                borderRadius: "20px",
+                                background: "var(--surface)",
+                                borderRadius: "16px",
                                 maxWidth: "580px",
                                 width: "100%",
                                 maxHeight: "88vh",
                                 overflowY: "auto",
                                 padding: "28px",
-                                boxShadow: "0 25px 50px -12px rgba(0,0,0,0.25)",
+                                boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
                                 position: "relative"
                             }}
                             onClick={(e) => e.stopPropagation()}
                         >
                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
                                 <div>
-                                    <h2 style={{ margin: 0, fontSize: "19px", color: "#0f172a" }}>
+                                    <h2 style={{ margin: 0, fontSize: "19px", color: "var(--text)" }}>
                                         Provider Verification Details
                                     </h2>
-                                    <span style={{ fontSize: "12px", color: "#64748b" }}>Admin Review & Document Inspection</span>
+                                    <span style={{ fontSize: "12px", color: "var(--text-2)" }}>Admin Review & Document Inspection</span>
                                 </div>
                                 <button
                                     onClick={() => setSelectedVerification(null)}
-                                    style={{ background: "#f1f5f9", border: "none", borderRadius: "50%", width: "32px", height: "32px", cursor: "pointer", fontWeight: "700" }}
+                                    style={{ background: "var(--info-bg)", border: "none", borderRadius: "50%", width: "32px", height: "32px", cursor: "pointer", fontWeight: "700" }}
                                 >
                                     ✕
                                 </button>
                             </div>
 
                             {/* Provider Info Card */}
-                            <div style={{ background: "#f8fafc", borderRadius: "12px", padding: "16px", marginBottom: "18px", border: "1px solid #e2e8f0" }}>
+                            <div style={{ background: "var(--info-bg)", borderRadius: "12px", padding: "16px", marginBottom: "18px", border: "1px solid var(--info-border)" }}>
                                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", fontSize: "13px" }}>
                                     <div>
-                                        <span style={{ color: "#64748b", fontSize: "11px", textTransform: "uppercase", fontWeight: "700" }}>Provider Name</span>
-                                        <div style={{ fontWeight: "700", color: "#0f172a" }}>{provUser?.full_name || "Provider"}</div>
+                                        <span style={{ color: "var(--text-2)", fontSize: "11px", textTransform: "uppercase", fontWeight: "700" }}>Provider Name</span>
+                                        <div style={{ fontWeight: "700", color: "var(--text)" }}>{provUser?.full_name || "Provider"}</div>
                                     </div>
                                     <div>
-                                        <span style={{ color: "#64748b", fontSize: "11px", textTransform: "uppercase", fontWeight: "700" }}>Location</span>
-                                        <div style={{ fontWeight: "700", color: "#0f172a" }}>📍 {provUser?.address || "Kottayam, Kerala"}</div>
+                                        <span style={{ color: "var(--text-2)", fontSize: "11px", textTransform: "uppercase", fontWeight: "700" }}>Location</span>
+                                        <div style={{ fontWeight: "700", color: "var(--text)" }}><Icon name="MapPin" /> {provUser?.address || "Kottayam, Kerala"}</div>
                                     </div>
                                     <div>
-                                        <span style={{ color: "#64748b", fontSize: "11px", textTransform: "uppercase", fontWeight: "700" }}>Email</span>
-                                        <div style={{ color: "#334155" }}>{provUser?.email}</div>
+                                        <span style={{ color: "var(--text-2)", fontSize: "11px", textTransform: "uppercase", fontWeight: "700" }}>Email</span>
+                                        <div style={{ color: "var(--text-2)" }}>{provUser?.email}</div>
                                     </div>
                                     <div>
-                                        <span style={{ color: "#64748b", fontSize: "11px", textTransform: "uppercase", fontWeight: "700" }}>Phone</span>
-                                        <div style={{ color: "#334155" }}>{provUser?.phone || "On file"}</div>
+                                        <span style={{ color: "var(--text-2)", fontSize: "11px", textTransform: "uppercase", fontWeight: "700" }}>Phone</span>
+                                        <div style={{ color: "var(--text-2)" }}>{provUser?.phone || "On file"}</div>
                                     </div>
                                     <div>
-                                        <span style={{ color: "#64748b", fontSize: "11px", textTransform: "uppercase", fontWeight: "700" }}>Submitted Date</span>
-                                        <div style={{ color: "#334155" }}>{new Date(selectedVerification.created_at).toLocaleDateString()}</div>
+                                        <span style={{ color: "var(--text-2)", fontSize: "11px", textTransform: "uppercase", fontWeight: "700" }}>Submitted Date</span>
+                                        <div style={{ color: "var(--text-2)" }}>{new Date(selectedVerification.created_at).toLocaleDateString()}</div>
                                     </div>
                                     <div>
-                                        <span style={{ color: "#64748b", fontSize: "11px", textTransform: "uppercase", fontWeight: "700" }}>Verification Ref</span>
-                                        <div style={{ color: "#334155", fontSize: "11.5px" }}><code>{selectedVerification.verification_reference}</code></div>
+                                        <span style={{ color: "var(--text-2)", fontSize: "11px", textTransform: "uppercase", fontWeight: "700" }}>Verification Ref</span>
+                                        <div style={{ color: "var(--text-2)", fontSize: "11.5px" }}><code>{selectedVerification.verification_reference}</code></div>
                                     </div>
                                 </div>
 
-                                <div style={{ marginTop: "12px", paddingTop: "10px", borderTop: "1px dashed #cbd5e1", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                                    <span style={{ fontSize: "12px", color: "#64748b" }}>Current Status:</span>
+                                <div style={{ marginTop: "12px", paddingTop: "10px", borderTop: "1px dashed var(--info-border)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                                    <span style={{ fontSize: "12px", color: "var(--text-2)" }}>Current Status:</span>
                                     <span style={{
                                         padding: "3px 10px",
                                         borderRadius: "12px",
                                         fontSize: "11px",
-                                        fontWeight: "800",
-                                        background: isVerified ? "#dcfce7" : isPending ? "#fef9c3" : "#fee2e2",
-                                        color: isVerified ? "#15803d" : isPending ? "#854d0e" : "#991b1b"
+                                        fontWeight: "700",
+                                        background: isVerified ? "var(--success-bg)" : isPending ? "var(--accent-soft)" : "var(--danger-bg)",
+                                        color: isVerified ? "var(--success)" : isPending ? "var(--warning)" : "var(--danger)"
                                     }}>
                                         {selectedVerification.status}
                                     </span>
@@ -1282,12 +1112,12 @@ function AdminDashboard() {
 
                             {/* Documents Inspection Section */}
                             <div style={{ marginBottom: "20px" }}>
-                                <h3 style={{ fontSize: "14px", fontWeight: "700", color: "#0f172a", marginBottom: "10px" }}>
-                                    📑 Verification Documents
+                                <h3 style={{ fontSize: "14px", fontWeight: "700", color: "var(--text)", marginBottom: "10px" }}>
+                                    <Icon name="Files" /> Verification Documents
                                 </h3>
 
                                 {docs.length === 0 ? (
-                                    <div style={{ padding: "16px", background: "#f8fafc", borderRadius: "10px", textAlign: "center", color: "#64748b", fontSize: "13px" }}>
+                                    <div style={{ padding: "16px", background: "var(--info-bg)", borderRadius: "10px", textAlign: "center", color: "var(--text-2)", fontSize: "13px" }}>
                                         No identity documents uploaded yet for this provider.
                                     </div>
                                 ) : (
@@ -1298,18 +1128,18 @@ function AdminDashboard() {
                                                 style={{
                                                     padding: "12px 16px",
                                                     borderRadius: "10px",
-                                                    background: "#ffffff",
-                                                    border: "1px solid #e2e8f0",
+                                                    background: "var(--surface)",
+                                                    border: "1px solid var(--info-border)",
                                                     display: "flex",
                                                     justifyContent: "space-between",
                                                     alignItems: "center"
                                                 }}
                                             >
                                                 <div>
-                                                    <div style={{ fontWeight: "700", fontSize: "13.5px", color: "#1e293b" }}>
-                                                        📄 {doc.document_type || "Government ID"}
+                                                    <div style={{ fontWeight: "700", fontSize: "13.5px", color: "var(--info)" }}>
+                                                        <Icon name="FileText" /> {doc.document_type || "Government ID"}
                                                     </div>
-                                                    <div style={{ fontSize: "11px", color: "#64748b" }}>
+                                                    <div style={{ fontSize: "11px", color: "var(--text-2)" }}>
                                                         {doc.original_name} • {(doc.file_size / 1024).toFixed(0)} KB
                                                     </div>
                                                 </div>
@@ -1320,8 +1150,8 @@ function AdminDashboard() {
                                                     style={{
                                                         padding: "7px 14px",
                                                         borderRadius: "8px",
-                                                        background: "#2563eb",
-                                                        color: "#ffffff",
+                                                        background: "var(--info)",
+                                                        color: "var(--on-primary)",
                                                         border: "none",
                                                         fontSize: "12px",
                                                         fontWeight: "700",
@@ -1331,7 +1161,7 @@ function AdminDashboard() {
                                                         gap: "4px"
                                                     }}
                                                 >
-                                                    👁️ View Document
+                                                    <Icon name="Eye" /> View Document
                                                 </button>
                                             </div>
                                         ))}
@@ -1340,7 +1170,7 @@ function AdminDashboard() {
                             </div>
 
                             {/* Admin Decision Actions */}
-                            <div style={{ display: "flex", gap: "12px", borderTop: "1px solid #e2e8f0", paddingTop: "16px" }}>
+                            <div style={{ display: "flex", gap: "12px", borderTop: "1px solid var(--info-border)", paddingTop: "16px" }}>
                                 {!isVerified && (
                                     <button
                                         onClick={() => handleAdminApprove(selectedVerification.id)}
@@ -1348,8 +1178,8 @@ function AdminDashboard() {
                                             flex: 1,
                                             padding: "12px",
                                             borderRadius: "10px",
-                                            background: "linear-gradient(135deg, #16a34a, #15803d)",
-                                            color: "#ffffff",
+                                            background: "var(--success)",
+                                            color: "var(--on-primary)",
                                             border: "none",
                                             fontWeight: "700",
                                             fontSize: "13px",
@@ -1366,9 +1196,9 @@ function AdminDashboard() {
                                             flex: 1,
                                             padding: "12px",
                                             borderRadius: "10px",
-                                            background: "#fee2e2",
-                                            color: "#dc2626",
-                                            border: "1px solid #fca5a5",
+                                            background: "var(--danger-bg)",
+                                            color: "var(--danger)",
+                                            border: "1px solid var(--danger-border)",
                                             fontWeight: "700",
                                             fontSize: "13px",
                                             cursor: "pointer"
@@ -1392,7 +1222,7 @@ function AdminDashboard() {
                         left: 0,
                         width: "100vw",
                         height: "100vh",
-                        background: "rgba(15, 23, 42, 0.85)",
+                        background: "rgba(0, 0, 0, 0.85)",
                         backdropFilter: "blur(6px)",
                         display: "flex",
                         alignItems: "center",
@@ -1404,7 +1234,7 @@ function AdminDashboard() {
                 >
                     <div
                         style={{
-                            background: "#ffffff",
+                            background: "var(--surface)",
                             borderRadius: "16px",
                             maxWidth: "800px",
                             width: "100%",
@@ -1412,17 +1242,17 @@ function AdminDashboard() {
                             display: "flex",
                             flexDirection: "column",
                             overflow: "hidden",
-                            boxShadow: "0 25px 50px -12px rgba(0,0,0,0.5)"
+                            boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.5)"
                         }}
                         onClick={(e) => e.stopPropagation()}
                     >
                         {/* Header */}
-                        <div style={{ padding: "16px 20px", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center", background: "#f8fafc" }}>
+                        <div style={{ padding: "16px 20px", borderBottom: "1px solid var(--info-border)", display: "flex", justifyContent: "space-between", alignItems: "center", background: "var(--info-bg)" }}>
                             <div>
-                                <h3 style={{ margin: 0, fontSize: "16px", color: "#0f172a" }}>
-                                    🔒 Secure Document Inspection: {viewingDocument.document_type || "Verification Document"}
+                                <h3 style={{ margin: 0, fontSize: "16px", color: "var(--text)" }}>
+                                    <Icon name="Lock" /> Secure Document Inspection: {viewingDocument.document_type || "Verification Document"}
                                 </h3>
-                                <span style={{ fontSize: "12px", color: "#64748b" }}>
+                                <span style={{ fontSize: "12px", color: "var(--text-2)" }}>
                                     {viewingDocument.original_name} • Audit Log Entry Created
                                 </span>
                             </div>
@@ -1431,7 +1261,7 @@ function AdminDashboard() {
                                 style={{
                                     padding: "6px 12px",
                                     borderRadius: "6px",
-                                    background: "#e2e8f0",
+                                    background: "var(--info-bg)",
                                     border: "none",
                                     fontWeight: "700",
                                     fontSize: "12px",
@@ -1443,12 +1273,12 @@ function AdminDashboard() {
                         </div>
 
                         {/* Content Viewer */}
-                        <div style={{ padding: "20px", flex: 1, display: "flex", justifyContent: "center", alignItems: "center", background: "#0f172a", overflow: "auto" }}>
+                        <div style={{ padding: "20px", flex: 1, display: "flex", justifyContent: "center", alignItems: "center", background: "var(--primary)", overflow: "auto" }}>
                             {viewingDocument.mimeType?.includes("pdf") ? (
                                 <iframe
                                     src={viewingDocument.blobUrl}
                                     title="Document Viewer"
-                                    style={{ width: "100%", height: "65vh", border: "none", borderRadius: "8px", background: "#ffffff" }}
+                                    style={{ width: "100%", height: "65vh", border: "none", borderRadius: "8px", background: "var(--surface)" }}
                                 />
                             ) : (
                                 <img
@@ -1460,16 +1290,16 @@ function AdminDashboard() {
                         </div>
 
                         {/* Footer with Close */}
-                        <div style={{ padding: "14px 20px", borderTop: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center", background: "#f8fafc" }}>
-                            <span style={{ fontSize: "11px", color: "#64748b" }}>
+                        <div style={{ padding: "14px 20px", borderTop: "1px solid var(--info-border)", display: "flex", justifyContent: "space-between", alignItems: "center", background: "var(--info-bg)" }}>
+                            <span style={{ fontSize: "11px", color: "var(--text-2)" }}>
                                 Confidential: Do not capture or distribute sensitive government documents.
                             </span>
                             <button
                                 onClick={handleCloseDocumentViewer}
                                 style={{
                                     padding: "8px 20px",
-                                    background: "#24202b",
-                                    color: "#ffc107",
+                                    background: "var(--primary)",
+                                    color: "var(--on-primary)",
                                     border: "none",
                                     borderRadius: "8px",
                                     fontWeight: "700",
@@ -1492,8 +1322,8 @@ function AdminDashboard() {
                         left: 0,
                         width: "100vw",
                         height: "100vh",
-                        background: "rgba(15, 23, 42, 0.65)",
-                        backdropFilter: "blur(4px)",
+                        background: "rgba(0, 0, 0, 0.55)",
+                        backdropFilter: "blur(6px)",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
@@ -1504,24 +1334,24 @@ function AdminDashboard() {
                 >
                     <div
                         style={{
-                            background: "#ffffff",
+                            background: "var(--surface)",
                             borderRadius: "16px",
                             maxWidth: "460px",
                             width: "100%",
                             padding: "24px",
-                            boxShadow: "0 25px 50px -12px rgba(0,0,0,0.3)"
+                            boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.3)"
                         }}
                         onClick={(e) => e.stopPropagation()}
                     >
-                        <h3 style={{ margin: "0 0 8px 0", fontSize: "17px", color: "#0f172a" }}>
+                        <h3 style={{ margin: "0 0 8px 0", fontSize: "17px", color: "var(--text)" }}>
                             Reject Provider Verification
                         </h3>
-                        <p style={{ margin: "0 0 14px 0", fontSize: "12.5px", color: "#64748b" }}>
+                        <p style={{ margin: "0 0 14px 0", fontSize: "12.5px", color: "var(--text-2)" }}>
                             The provider will be notified immediately with the rejection reason so they can re-upload valid documents.
                         </p>
 
                         <div style={{ marginBottom: "16px" }}>
-                            <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#334155", marginBottom: "6px" }}>
+                            <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text-2)", marginBottom: "6px" }}>
                                 Reason for Rejection:
                             </label>
                             <textarea
@@ -1532,7 +1362,7 @@ function AdminDashboard() {
                                     width: "100%",
                                     padding: "10px",
                                     borderRadius: "8px",
-                                    border: "1px solid #cbd5e1",
+                                    border: "1px solid var(--info-border)",
                                     fontSize: "13px",
                                     outline: "none",
                                     boxSizing: "border-box"
@@ -1548,7 +1378,7 @@ function AdminDashboard() {
                                     flex: 1,
                                     padding: "10px",
                                     borderRadius: "8px",
-                                    background: "#f1f5f9",
+                                    background: "var(--info-bg)",
                                     border: "none",
                                     fontWeight: "700",
                                     cursor: "pointer"
@@ -1562,8 +1392,8 @@ function AdminDashboard() {
                                     flex: 1,
                                     padding: "10px",
                                     borderRadius: "8px",
-                                    background: "#dc2626",
-                                    color: "#ffffff",
+                                    background: "var(--danger)",
+                                    color: "var(--on-primary)",
                                     border: "none",
                                     fontWeight: "700",
                                     cursor: "pointer"
@@ -1585,8 +1415,8 @@ function AdminDashboard() {
                         left: 0,
                         width: "100vw",
                         height: "100vh",
-                        background: "rgba(15, 23, 42, 0.65)",
-                        backdropFilter: "blur(5px)",
+                        background: "rgba(0, 0, 0, 0.55)",
+                        backdropFilter: "blur(6px)",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
@@ -1597,44 +1427,44 @@ function AdminDashboard() {
                 >
                     <div
                         style={{
-                            background: "#ffffff",
-                            borderRadius: "18px",
+                            background: "var(--surface)",
+                            borderRadius: "16px",
                             maxWidth: "700px",
                             width: "100%",
                             maxHeight: "85vh",
                             overflowY: "auto",
                             padding: "26px",
-                            boxShadow: "0 25px 50px -12px rgba(0,0,0,0.25)"
+                            boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)"
                         }}
                         onClick={(e) => e.stopPropagation()}
                     >
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
                             <div>
-                                <h3 style={{ margin: 0, fontSize: "18px", color: "#0f172a" }}>
-                                    📜 Document Access Audit Trail
+                                <h3 style={{ margin: 0, fontSize: "18px", color: "var(--text)" }}>
+                                    <Icon name="ScrollText" /> Document Access Audit Trail
                                 </h3>
-                                <span style={{ fontSize: "12px", color: "#64748b" }}>
+                                <span style={{ fontSize: "12px", color: "var(--text-2)" }}>
                                     Timestamped record of all administrator inspections of sensitive documents
                                 </span>
                             </div>
                             <button
                                 onClick={() => setShowAuditLogs(false)}
-                                style={{ background: "#f1f5f9", border: "none", borderRadius: "50%", width: "32px", height: "32px", cursor: "pointer", fontWeight: "700" }}
+                                style={{ background: "var(--info-bg)", border: "none", borderRadius: "50%", width: "32px", height: "32px", cursor: "pointer", fontWeight: "700" }}
                             >
                                 ✕
                             </button>
                         </div>
 
                         {auditLogsLoading ? (
-                            <div style={{ textAlign: "center", padding: "30px", color: "#64748b" }}>Loading audit records...</div>
+                            <div style={{ textAlign: "center", padding: "30px", color: "var(--text-2)" }}>Loading audit records...</div>
                         ) : auditLogs.length === 0 ? (
-                            <div style={{ textAlign: "center", padding: "40px", color: "#94a3b8" }}>
+                            <div style={{ textAlign: "center", padding: "40px", color: "var(--text-3)" }}>
                                 No document inspection events recorded yet.
                             </div>
                         ) : (
                             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12.5px" }}>
                                 <thead>
-                                    <tr style={{ borderBottom: "2px solid #e2e8f0", textAlign: "left", color: "#475569" }}>
+                                    <tr style={{ borderBottom: "2px solid var(--info-border)", textAlign: "left", color: "var(--text-2)" }}>
                                         <th style={{ padding: "10px" }}>TIME</th>
                                         <th style={{ padding: "10px" }}>ACTION</th>
                                         <th style={{ padding: "10px" }}>ADMIN ID</th>
@@ -1643,19 +1473,19 @@ function AdminDashboard() {
                                 </thead>
                                 <tbody>
                                     {auditLogs.map((log) => (
-                                        <tr key={log.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                                            <td style={{ padding: "10px", color: "#64748b" }}>
+                                        <tr key={log.id} style={{ borderBottom: "1px solid var(--info-border)" }}>
+                                            <td style={{ padding: "10px", color: "var(--text-2)" }}>
                                                 {new Date(log.timestamp).toLocaleString()}
                                             </td>
                                             <td style={{ padding: "10px" }}>
-                                                <span style={{ background: "#e0f2fe", color: "#0369a1", padding: "2px 8px", borderRadius: "4px", fontWeight: "700", fontSize: "11px" }}>
+                                                <span style={{ background: "var(--info-bg)", color: "var(--info)", padding: "2px 8px", borderRadius: "4px", fontWeight: "700", fontSize: "11px" }}>
                                                     {log.action}
                                                 </span>
                                             </td>
-                                            <td style={{ padding: "10px", fontFamily: "monospace", color: "#334155" }}>
+                                            <td style={{ padding: "10px", fontFamily: "monospace", color: "var(--text-2)" }}>
                                                 {log.admin_id?.substring(0, 8)}...
                                             </td>
-                                            <td style={{ padding: "10px", fontFamily: "monospace", color: "#334155" }}>
+                                            <td style={{ padding: "10px", fontFamily: "monospace", color: "var(--text-2)" }}>
                                                 {log.document_id?.substring(0, 12)}...
                                             </td>
                                         </tr>
@@ -1670,8 +1500,8 @@ function AdminDashboard() {
                                 style={{
                                     padding: "8px 18px",
                                     borderRadius: "8px",
-                                    background: "#24202b",
-                                    color: "#ffc107",
+                                    background: "var(--primary)",
+                                    color: "var(--on-primary)",
                                     border: "none",
                                     fontWeight: "700",
                                     cursor: "pointer"

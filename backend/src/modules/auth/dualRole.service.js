@@ -1,39 +1,43 @@
-const fs = require("fs");
-const path = require("path");
+const supabase = require("../../config/supabase");
 
-const DATA_FILE = path.resolve(__dirname, "../../../data/dual_role_accounts.json");
+const normalizeEmail = (email) => email.trim().toLowerCase();
 
-function readData() {
-  try {
-    if (!fs.existsSync(DATA_FILE)) {
-      fs.writeFileSync(DATA_FILE, JSON.stringify({}));
-      return {};
-    }
-    return JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
-  } catch {
-    return {};
-  }
+async function getEntry(email) {
+  const { data, error } = await supabase
+    .from("dual_role_accounts")
+    .select("*")
+    .eq("email", normalizeEmail(email))
+    .maybeSingle();
+  if (error) throw new Error(`dual_role_accounts lookup failed: ${error.message}`);
+  return data;
 }
 
-function writeData(data) {
-  try {
-    fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
-  } catch (err) {
-    console.error("Failed to write dual_role_accounts.json:", err);
-  }
+async function recordRole(email, roleField) {
+  const normalized = normalizeEmail(email);
+  const now = new Date().toISOString();
+  const existing = await getEntry(normalized);
+
+  const { error } = existing
+    ? await supabase
+        .from("dual_role_accounts")
+        .update({ [roleField]: true, updated_at: now })
+        .eq("email", normalized)
+    : await supabase
+        .from("dual_role_accounts")
+        .insert({ email: normalized, has_customer: false, has_provider: false, [roleField]: true, created_at: now, updated_at: now });
+
+  if (error) console.error("Failed to record dual role registration:", error.message);
 }
 
 class DualRoleService {
   /**
    * Check if an email has registered as both Customer and Provider
    * @param {string} email
-   * @returns {boolean}
+   * @returns {Promise<boolean>}
    */
-  isDualRole(email) {
+  async isDualRole(email) {
     if (!email) return false;
-    const data = readData();
-    const normalized = email.trim().toLowerCase();
-    const entry = data[normalized];
+    const entry = await getEntry(email);
     return Boolean(entry && entry.has_customer && entry.has_provider);
   }
 
@@ -41,55 +45,27 @@ class DualRoleService {
    * Record customer registration for an email
    * @param {string} email
    */
-  recordCustomerRegistration(email) {
+  async recordCustomerRegistration(email) {
     if (!email) return;
-    const data = readData();
-    const normalized = email.trim().toLowerCase();
-    if (!data[normalized]) {
-      data[normalized] = {
-        email: normalized,
-        has_customer: true,
-        has_provider: false,
-        created_at: new Date().toISOString()
-      };
-    } else {
-      data[normalized].has_customer = true;
-      data[normalized].updated_at = new Date().toISOString();
-    }
-    writeData(data);
+    await recordRole(email, "has_customer");
   }
 
   /**
    * Record provider registration for an email
    * @param {string} email
    */
-  recordProviderRegistration(email) {
+  async recordProviderRegistration(email) {
     if (!email) return;
-    const data = readData();
-    const normalized = email.trim().toLowerCase();
-    if (!data[normalized]) {
-      data[normalized] = {
-        email: normalized,
-        has_customer: false,
-        has_provider: true,
-        created_at: new Date().toISOString()
-      };
-    } else {
-      data[normalized].has_provider = true;
-      data[normalized].updated_at = new Date().toISOString();
-    }
-    writeData(data);
+    await recordRole(email, "has_provider");
   }
 
   /**
    * Get registration status for email
    * @param {string} email
    */
-  getAccountStatus(email) {
+  async getAccountStatus(email) {
     if (!email) return { has_customer: false, has_provider: false, is_dual_role: false };
-    const data = readData();
-    const normalized = email.trim().toLowerCase();
-    const entry = data[normalized] || { has_customer: false, has_provider: false };
+    const entry = (await getEntry(email)) || { has_customer: false, has_provider: false };
     return {
       has_customer: Boolean(entry.has_customer),
       has_provider: Boolean(entry.has_provider),

@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "react-router-dom";
 import "../App.css";
+import Icon from "../components/ui/Icon";
 
 function Register() {
   const navigate = useNavigate();
@@ -69,7 +70,7 @@ function Register() {
           >
 
             <div className="role-icon">
-              👤
+              <Icon name="User" />
             </div>
 
             <div className="role-content">
@@ -99,7 +100,7 @@ function Register() {
           >
 
             <div className="role-icon">
-              🛠
+              <Icon name="Wrench" />
             </div>
 
             <div className="role-content">

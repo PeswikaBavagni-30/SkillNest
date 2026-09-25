@@ -1,8 +1,23 @@
 const supabase = require("../config/supabase");
 const jwt = require("jsonwebtoken");
-const crypto = require("crypto");
+const { JWT_SECRET } = require("../config/env");
+const { verifyPassword } = require("../config/supabaseAuth");
 const locationService = require("../modules/location/location.service");
 const dualRoleService = require("../modules/auth/dualRole.service");
+const travelService = require("../modules/location/travel.service");
+
+// Saves the inter-city opt-in chosen at provider registration; never blocks sign-up
+const saveTravelPreferenceFromSignup = async (providerId, body) => {
+  if (body.accepts_intercity === undefined) return;
+  try {
+    await travelService.savePreferences(providerId, {
+      accepts_intercity: body.accepts_intercity,
+      default_travel_fee: body.default_travel_fee || 0
+    });
+  } catch (err) {
+    console.error("Could not save travel preference at sign-up:", err.message);
+  }
+};
 
 /**
  * Strict Password Policy Validator (Requirement 1)
@@ -83,7 +98,7 @@ const registerCustomer = async (req, res) => {
       .single();
 
     if (existingUser) {
-      const status = dualRoleService.getAccountStatus(normalizedEmail);
+      const status = await dualRoleService.getAccountStatus(normalizedEmail);
       if (status.has_customer) {
         return res.status(400).json({
           success: false,
@@ -91,8 +106,18 @@ const registerCustomer = async (req, res) => {
         });
       }
 
+      // Adding a role to an existing account requires that account's password,
+      // otherwise anyone could change someone else's account by registering with their email
+      const ownership = await verifyPassword(normalizedEmail, password);
+      if (!ownership.ok) {
+        return res.status(401).json({
+          success: false,
+          message: "An account with this email already exists. Enter that account's password to add Customer access, or log in instead."
+        });
+      }
+
       // User exists as Provider, now registering with same email as Customer -> Dual Role unlocked!
-      dualRoleService.recordCustomerRegistration(normalizedEmail);
+      await dualRoleService.recordCustomerRegistration(normalizedEmail);
 
       let userLoc = null;
       if (req.body.city) {
@@ -136,8 +161,12 @@ const registerCustomer = async (req, res) => {
 
     if (authError) {
       if (authError.message?.toLowerCase().includes("rate limit") || authError.status === 429) {
-        userId = crypto.randomUUID();
-      } else if (authError.message?.toLowerCase().includes("invalid")) {
+        // Never create a profile without a Supabase Auth account: it would have no password to log in with
+        return res.status(429).json({
+          success: false,
+          message: "Too many sign-ups right now. Please wait a minute and try again."
+        });
+      } else if (authError.code === "email_address_invalid" || /email.*invalid|invalid.*email/i.test(authError.message || "")) {
         return res.status(400).json({
           success: false,
           message: "Please enter a valid email address (e.g. name@example.com)."
@@ -198,8 +227,8 @@ const registerCustomer = async (req, res) => {
       });
     }
 
-    dualRoleService.recordCustomerRegistration(normalizedEmail);
-    const canSwitch = dualRoleService.isDualRole(normalizedEmail);
+    await dualRoleService.recordCustomerRegistration(normalizedEmail);
+    const canSwitch = await dualRoleService.isDualRole(normalizedEmail);
 
     return res.status(201).json({
       success: true,
@@ -267,7 +296,7 @@ const registerProvider = async (req, res) => {
       .single();
 
     if (existingUser) {
-      const status = dualRoleService.getAccountStatus(normalizedEmail);
+      const status = await dualRoleService.getAccountStatus(normalizedEmail);
       if (status.has_provider) {
         return res.status(400).json({
           success: false,
@@ -275,8 +304,19 @@ const registerProvider = async (req, res) => {
         });
       }
 
+      // Adding a role to an existing account requires that account's password,
+      // otherwise anyone could change someone else's account by registering with their email
+      const ownership = await verifyPassword(normalizedEmail, password);
+      if (!ownership.ok) {
+        return res.status(401).json({
+          success: false,
+          message: "An account with this email already exists. Enter that account's password to add Provider access, or log in instead."
+        });
+      }
+
       // User exists as Customer, now registering with same email as Provider -> Dual Role unlocked!
-      dualRoleService.recordProviderRegistration(normalizedEmail);
+      await dualRoleService.recordProviderRegistration(normalizedEmail);
+      await saveTravelPreferenceFromSignup(existingUser.user_id, req.body);
 
       let userLoc = null;
       if (req.body.city) {
@@ -322,8 +362,12 @@ const registerProvider = async (req, res) => {
 
     if (authError) {
       if (authError.message?.toLowerCase().includes("rate limit") || authError.status === 429) {
-        userId = crypto.randomUUID();
-      } else if (authError.message?.toLowerCase().includes("invalid")) {
+        // Never create a profile without a Supabase Auth account: it would have no password to log in with
+        return res.status(429).json({
+          success: false,
+          message: "Too many sign-ups right now. Please wait a minute and try again."
+        });
+      } else if (authError.code === "email_address_invalid" || /email.*invalid|invalid.*email/i.test(authError.message || "")) {
         return res.status(400).json({
           success: false,
           message: "Please enter a valid email address (e.g. name@example.com)."
@@ -384,8 +428,9 @@ const registerProvider = async (req, res) => {
       });
     }
 
-    dualRoleService.recordProviderRegistration(normalizedEmail);
-    const canSwitch = dualRoleService.isDualRole(normalizedEmail);
+    await dualRoleService.recordProviderRegistration(normalizedEmail);
+    await saveTravelPreferenceFromSignup(profile.user_id, req.body);
+    const canSwitch = await dualRoleService.isDualRole(normalizedEmail);
 
     return res.status(201).json({
       success: true,
@@ -437,17 +482,15 @@ const login = async (req, res) => {
     const normalizedEmail = email.toLowerCase().trim();
 
     // Step 1: Authenticate with Supabase Auth
-    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-      email: normalizedEmail,
-      password: password
-    });
+    const { data: authData, error: authError } = await verifyPassword(normalizedEmail, password);
 
     let profile = null;
 
     if (authError) {
-      // Requirement 10: Email verification check
+      // Requirement 10: Email verification check.
+      // Supabase only reports email_not_confirmed after the password has been verified,
+      // so this is the one error that still proves the user knows the password.
       if (authError.code === "email_not_confirmed") {
-        // If email verification is strictly required in Supabase, return explicit unverified status
         const { data: unverifiedProfile } = await supabase
           .from("users")
           .select("*")
@@ -455,7 +498,7 @@ const login = async (req, res) => {
           .single();
 
         if (unverifiedProfile) {
-          // Allow login or notify unverified depending on policy
+          // Policy: unconfirmed emails may still log in
           profile = unverifiedProfile;
         } else {
           return res.status(403).json({
@@ -465,22 +508,19 @@ const login = async (req, res) => {
           });
         }
       } else {
-        // Fallback check for user registered via UUID fallback
-        const { data: fallbackProfile } = await supabase
-          .from("users")
-          .select("*")
-          .eq("email", normalizedEmail)
-          .single();
-
-        if (fallbackProfile) {
-          profile = fallbackProfile;
-        } else {
-          // Requirement 3: Generic invalid credentials error to prevent enumeration
-          return res.status(401).json({
+        // Any other failure (wrong password, unknown email, Supabase unreachable) is a failed login.
+        // Never fall back to a profile lookup: that would log anyone in without a password.
+        if (authError.status === 429) {
+          return res.status(429).json({
             success: false,
-            message: "Invalid email or password."
+            message: "Too many login attempts. Please wait a minute and try again."
           });
         }
+        // Requirement 3: Generic invalid credentials error to prevent enumeration
+        return res.status(401).json({
+          success: false,
+          message: "Invalid email or password."
+        });
       }
     } else {
       // Check if user is suspended in Supabase Auth (Requirement 12)
@@ -510,7 +550,7 @@ const login = async (req, res) => {
 
     const sessionToken = authData?.session?.access_token || jwt.sign(
       { sub: profile.user_id, email: profile.email, role: profile.role },
-      process.env.JWT_SECRET || "skillnest_jwt_secret_key_2026_secure",
+      JWT_SECRET,
       { expiresIn: "7d" }
     );
 
@@ -518,7 +558,7 @@ const login = async (req, res) => {
     const isProfileBuilt = Boolean(profile.phone || profile.address);
     const userLoc = await locationService.getUserLocation(profile.user_id);
 
-    const canSwitch = dualRoleService.isDualRole(profile.email);
+    const canSwitch = await dualRoleService.isDualRole(profile.email);
 
     return res.json({
       success: true,
@@ -769,7 +809,7 @@ const getMe = async (req, res) => {
       try {
         const decoded = jwt.verify(
           token,
-          process.env.JWT_SECRET || "skillnest_jwt_secret_key_2026_secure"
+          JWT_SECRET
         );
         userEmail = decoded.email;
         userId = decoded.sub;
@@ -797,7 +837,7 @@ const getMe = async (req, res) => {
     const isProfileBuilt = Boolean(profile?.phone || profile?.address);
     const userLoc = await locationService.getUserLocation(profile.user_id);
 
-    const canSwitch = dualRoleService.isDualRole(profile.email);
+    const canSwitch = await dualRoleService.isDualRole(profile.email);
 
     return res.json({
       success: true,

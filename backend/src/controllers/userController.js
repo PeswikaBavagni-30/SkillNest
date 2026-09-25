@@ -152,7 +152,7 @@ const switchUserMode = async (req, res) => {
     }
 
     // Strictly enforce same-email dual registration requirement
-    if (req.user.role !== "ADMIN" && !dualRoleService.isDualRole(userEmail)) {
+    if (req.user.role !== "ADMIN" && !(await dualRoleService.isDualRole(userEmail))) {
       return res.status(403).json({
         success: false,
         message: "Mode switching is only available if you register with the same email as both a Customer and a Provider."

@@ -48,3 +48,7 @@ Thumbs.db
 *.njsproj
 *.sln
 *.sw?
+
+# Local tooling (not part of the app)
+.claude/
+graphify-out/

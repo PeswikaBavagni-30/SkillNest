@@ -1,22 +1,30 @@
-import { useState, useEffect } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useState, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import NotificationBell from "../components/NotificationBell";
 import ModeSwitcher from "../components/ModeSwitcher";
 import VerificationModal from "../components/VerificationModal";
+import BookingChatModal from "../components/BookingChatModal";
+import EarningsPanel from "../components/EarningsPanel";
+import AvailabilityPanel from "../components/AvailabilityPanel";
+import TravelPreferencesCard from "../components/TravelPreferencesCard";
+import AppHeader, { ProfileChip } from "../components/layout/AppHeader";
+import StatCard, { StatGrid } from "../components/ui/StatCard";
+import { API_BASE_URL } from "../config";
 import "./Dashboard.css";
+import Icon from "../components/ui/Icon";
 
 // Helper for category icons
 const getCategoryIcon = (categoryName) => {
     const name = (categoryName || "").toLowerCase();
-    if (name.includes("cook") || name.includes("chef") || name.includes("food")) return "🍳";
-    if (name.includes("clean")) return "🧹";
-    if (name.includes("beauty") || name.includes("spa") || name.includes("salon")) return "💅";
-    if (name.includes("baby") || name.includes("child") || name.includes("care")) return "👶";
-    if (name.includes("repair") || name.includes("electric") || name.includes("plumb")) return "🔧";
-    if (name.includes("tech") || name.includes("web") || name.includes("code")) return "💻";
-    if (name.includes("tutor") || name.includes("teach") || name.includes("book")) return "📚";
-    return "🛠";
+    if (name.includes("cook") || name.includes("chef") || name.includes("food")) return "ChefHat";
+    if (name.includes("clean")) return "SprayCan";
+    if (name.includes("beauty") || name.includes("spa") || name.includes("salon")) return "Scissors";
+    if (name.includes("baby") || name.includes("child") || name.includes("care")) return "Baby";
+    if (name.includes("repair") || name.includes("electric") || name.includes("plumb")) return "Wrench";
+    if (name.includes("tech") || name.includes("web") || name.includes("code")) return "Laptop";
+    if (name.includes("tutor") || name.includes("teach") || name.includes("book")) return "BookOpen";
+    return "Wrench";
 };
 
 function ProviderDashboard() {
@@ -107,6 +115,16 @@ function ProviderDashboard() {
     const [quoteSubmitting, setQuoteSubmitting] = useState(false);
     const [quoteSuccessMsg, setQuoteSuccessMsg] = useState("");
 
+    // Booking messages
+    const [chatBooking, setChatBooking] = useState(null);
+    const [unreadByBooking, setUnreadByBooking] = useState({});
+
+    // Inter-city requote form (one booking at a time)
+    const [requoteBookingId, setRequoteBookingId] = useState(null);
+    const [requoteAmount, setRequoteAmount] = useState("");
+    const [requoteNote, setRequoteNote] = useState("");
+    const [requoteSubmitting, setRequoteSubmitting] = useState(false);
+
     // Initial Load
     useEffect(() => {
         fetchCategories();
@@ -119,12 +137,59 @@ function ProviderDashboard() {
             fetchProviderPayments();
             fetchOpenRequests();
             fetchServiceAreas();
+            fetchUnreadMessages();
         }
     }, [user?.id, token]);
 
+    const fetchUnreadMessages = async () => {
+        try {
+            const res = await fetch(`${API_BASE_URL}/api/messages/unread`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            const data = await res.json();
+            if (data.success) setUnreadByBooking(data.by_booking || {});
+        } catch (err) {
+            console.error("Error loading unread messages:", err);
+        }
+    };
+
+    const openRequoteForm = (bk) => {
+        setRequoteBookingId(bk.booking_id);
+        setRequoteAmount(String(bk.total_amount));
+        setRequoteNote("");
+    };
+
+    const handleSendRequote = async (bookingId) => {
+        if (!(Number(requoteAmount) > 0)) {
+            alert("Enter a valid new price.");
+            return;
+        }
+        setRequoteSubmitting(true);
+        try {
+            const res = await fetch(`${API_BASE_URL}/api/bookings/${bookingId}/requote`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                body: JSON.stringify({ amount: Number(requoteAmount), note: requoteNote })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) throw new Error(data.message || "Could not send the new price.");
+            setRequoteBookingId(null);
+            fetchProviderBookings();
+        } catch (err) {
+            alert(err.message);
+        } finally {
+            setRequoteSubmitting(false);
+        }
+    };
+
+    // Stable so the chat modal's polling effect doesn't restart every render
+    const markChatRead = useCallback((id) => {
+        setUnreadByBooking((prev) => (prev[id] ? { ...prev, [id]: 0 } : prev));
+    }, []);
+
     const fetchCategories = async () => {
         try {
-            const res = await fetch("http://localhost:5000/api/categories");
+            const res = await fetch(`${API_BASE_URL}/api/categories`);
             const data = await res.json();
             if (data.success && data.categories?.length > 0) {
                 setCategories(data.categories);
@@ -138,7 +203,7 @@ function ProviderDashboard() {
     const fetchMyServices = async () => {
         setServicesLoading(true);
         try {
-            const res = await fetch(`http://localhost:5000/api/services?provider_id=${user?.id}`);
+            const res = await fetch(`${API_BASE_URL}/api/services?provider_id=${user?.id}`);
             const data = await res.json();
             if (data.success) {
                 setMyServices(data.services || []);
@@ -154,7 +219,7 @@ function ProviderDashboard() {
         if (!token) return;
         setBookingsLoading(true);
         try {
-            const res = await fetch("http://localhost:5000/api/bookings/provider", {
+            const res = await fetch(`${API_BASE_URL}/api/bookings/provider`, {
                 headers: {
                     Authorization: `Bearer ${token}`
                 }
@@ -173,7 +238,7 @@ function ProviderDashboard() {
     const fetchProviderPayments = async () => {
         if (!token) return;
         try {
-            const res = await fetch("http://localhost:5000/api/payments", {
+            const res = await fetch(`${API_BASE_URL}/api/payments`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             const data = await res.json();
@@ -205,7 +270,7 @@ function ProviderDashboard() {
         const formData = new FormData();
         formData.append("image", file);
 
-        const res = await fetch("http://localhost:5000/api/services/upload-image", {
+        const res = await fetch(`${API_BASE_URL}/api/services/upload-image`, {
             method: "POST",
             headers: {
                 Authorization: `Bearer ${token}`
@@ -224,7 +289,7 @@ function ProviderDashboard() {
         if (!user?.id) return;
         setPortfolioLoading(true);
         try {
-            const res = await fetch(`http://localhost:5000/api/portfolio/${user.id}`);
+            const res = await fetch(`${API_BASE_URL}/api/portfolio/${user.id}`);
             const data = await res.json();
             if (data.success) {
                 setPortfolio(data.portfolio || []);
@@ -249,7 +314,7 @@ function ProviderDashboard() {
             formData.append("caption", portfolioCaption);
             formData.append("is_primary", portfolioIsPrimary);
 
-            const res = await fetch("http://localhost:5000/api/portfolio", {
+            const res = await fetch(`${API_BASE_URL}/api/portfolio`, {
                 method: "POST",
                 headers: {
                     Authorization: `Bearer ${token}`
@@ -275,7 +340,7 @@ function ProviderDashboard() {
 
     const handleSetPrimaryPortfolio = async (id) => {
         try {
-            const res = await fetch(`http://localhost:5000/api/portfolio/${id}/primary`, {
+            const res = await fetch(`${API_BASE_URL}/api/portfolio/${id}/primary`, {
                 method: "PUT",
                 headers: { Authorization: `Bearer ${token}` }
             });
@@ -291,7 +356,7 @@ function ProviderDashboard() {
     const handleDeletePortfolio = async (id) => {
         if (!window.confirm("Are you sure you want to remove this work image from your portfolio?")) return;
         try {
-            const res = await fetch(`http://localhost:5000/api/portfolio/${id}`, {
+            const res = await fetch(`${API_BASE_URL}/api/portfolio/${id}`, {
                 method: "DELETE",
                 headers: { Authorization: `Bearer ${token}` }
             });
@@ -308,7 +373,7 @@ function ProviderDashboard() {
     const fetchOpenRequests = async () => {
         setOpenRequestsLoading(true);
         try {
-            const res = await fetch("http://localhost:5000/api/service-requests?status=OPEN", {
+            const res = await fetch(`${API_BASE_URL}/api/service-requests?status=OPEN`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             const data = await res.json();
@@ -330,7 +395,7 @@ function ProviderDashboard() {
         setQuoteSubmitting(true);
         setQuoteSuccessMsg("");
         try {
-            const res = await fetch(`http://localhost:5000/api/service-requests/${requestId}/responses`, {
+            const res = await fetch(`${API_BASE_URL}/api/service-requests/${requestId}/responses`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -364,7 +429,7 @@ function ProviderDashboard() {
         if (!token) return;
         setServiceAreasLoading(true);
         try {
-            const res = await fetch("http://localhost:5000/api/location/service-areas", {
+            const res = await fetch(`${API_BASE_URL}/api/location/service-areas`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             const data = await res.json();
@@ -388,7 +453,7 @@ function ProviderDashboard() {
         setAreaActionError("");
         setAreaActionSuccess("");
         try {
-            const res = await fetch("http://localhost:5000/api/location/service-areas", {
+            const res = await fetch(`${API_BASE_URL}/api/location/service-areas`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -422,7 +487,7 @@ function ProviderDashboard() {
     const handleRemoveServiceArea = async (areaId) => {
         if (!window.confirm("Remove this service area from your active coverage?")) return;
         try {
-            const res = await fetch(`http://localhost:5000/api/location/service-areas/${areaId}`, {
+            const res = await fetch(`${API_BASE_URL}/api/location/service-areas/${areaId}`, {
                 method: "DELETE",
                 headers: { Authorization: `Bearer ${token}` }
             });
@@ -449,7 +514,7 @@ function ProviderDashboard() {
         setProfileLoading(true);
 
         try {
-            const response = await fetch("http://localhost:5000/api/users/profile", {
+            const response = await fetch(`${API_BASE_URL}/api/users/profile`, {
                 method: "PUT",
                 headers: {
                     "Content-Type": "application/json",
@@ -494,7 +559,7 @@ function ProviderDashboard() {
         setServiceActionLoading(true);
 
         try {
-            const response = await fetch("http://localhost:5000/api/services", {
+            const response = await fetch(`${API_BASE_URL}/api/services`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -541,7 +606,7 @@ function ProviderDashboard() {
         setServiceActionLoading(true);
 
         try {
-            const response = await fetch(`http://localhost:5000/api/services/${editingService.service_id}`, {
+            const response = await fetch(`${API_BASE_URL}/api/services/${editingService.service_id}`, {
                 method: "PUT",
                 headers: {
                     "Content-Type": "application/json",
@@ -583,7 +648,7 @@ function ProviderDashboard() {
         if (!window.confirm("Are you sure you want to permanently delete this service?")) return;
 
         try {
-            const response = await fetch(`http://localhost:5000/api/services/${serviceId}`, {
+            const response = await fetch(`${API_BASE_URL}/api/services/${serviceId}`, {
                 method: "DELETE",
                 headers: {
                     Authorization: `Bearer ${token}`
@@ -605,7 +670,7 @@ function ProviderDashboard() {
     // Update Booking Status (Accept, Complete, Cancel)
     const handleUpdateBookingStatus = async (bookingId, newStatus) => {
         try {
-            const response = await fetch(`http://localhost:5000/api/bookings/${bookingId}/status`, {
+            const response = await fetch(`${API_BASE_URL}/api/bookings/${bookingId}/status`, {
                 method: "PUT",
                 headers: {
                     "Content-Type": "application/json",
@@ -634,7 +699,15 @@ function ProviderDashboard() {
 
     // KPI Calculations
     const completedBookings = bookings.filter((b) => (b.status || "").toLowerCase() === "completed");
-    const totalEarnings = completedBookings.reduce((sum, b) => sum + (Number(b.total_amount) || 0), 0);
+    const totalEarnings = bookings
+        .filter((b) => (b.status || "").toLowerCase() !== "cancelled" && paymentsMap[b.booking_id]?.payment_status === "success")
+        .reduce((sum, b) => sum + (Number(paymentsMap[b.booking_id].amount) || Number(b.total_amount) || 0), 0);
+    const ratedServices = myServices.filter((s) => s.review_count > 0);
+    const totalReviews = ratedServices.reduce((sum, s) => sum + s.review_count, 0);
+    const overallRating = totalReviews
+        ? (ratedServices.reduce((sum, s) => sum + s.avg_rating * s.review_count, 0) / totalReviews).toFixed(1)
+        : null;
+    const totalUnread = Object.values(unreadByBooking).reduce((sum, n) => sum + n, 0);
     const activeBookingsCount = bookings.filter((b) => {
         const s = (b.status || "").toLowerCase();
         return s === "pending" || s === "accepted";
@@ -643,86 +716,32 @@ function ProviderDashboard() {
     return (
         <div className="provider-dashboard">
 
-            {/* Background decorations */}
-            <div className="dashboard-bubble provider-bubble-one"></div>
-            <div className="dashboard-bubble provider-bubble-two"></div>
-            <div className="dashboard-ring provider-ring-one"></div>
+            <AppHeader homeTo="/provider-dashboard" label="Provider">
+                <ModeSwitcher />
+                <NotificationBell />
 
-            {/* NAVBAR */}
-            <header className="provider-navbar">
-                <Link to="/provider-dashboard" className="dashboard-logo">
-                    <div className="mini-leaf-logo">
-                        <span></span>
-                        <span></span>
-                        <span></span>
-                    </div>
-                    <span>SkillNest Provider Portal</span>
-                </Link>
-
-                <div className="provider-navbar-right" style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                    <ModeSwitcher />
-                    <NotificationBell />
-
-                    {/* Feature 2: Provider KYC Verification Trigger - Only show if not verified */}
-                    {!user?.is_verified && (
-                        <button
-                            onClick={() => setShowVerificationModal(true)}
-                            style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "6px",
-                                padding: "6px 14px",
-                                borderRadius: "20px",
-                                fontSize: "12px",
-                                fontWeight: "700",
-                                cursor: "pointer",
-                                border: "1px solid #fde047",
-                                background: "#fefce8",
-                                color: "#a16207",
-                                transition: "all 0.2s ease"
-                            }}
-                            title="Click to check or update KYC Identity Verification"
-                        >
-                            <span>🛡️</span>
-                            <span>Verify Identity (KYC)</span>
-                        </button>
-                    )}
-
-                    <div
-                        className="profile-mini"
-                        onClick={() => setShowProfileModal(true)}
-                        style={{ cursor: "pointer" }}
-                        title="Click to view or edit your profile"
-                    >
-                        <div className="profile-avatar">
-                            {user?.name ? user.name.charAt(0).toUpperCase() : "P"}
-                        </div>
-                        <div className="profile-info">
-                            <strong>{user?.name || "Provider"}</strong>
-                            <span>{user?.isProfileBuilt ? "Verified Pro" : "Build Profile"}</span>
-                        </div>
-                        <span className="profile-arrow">▾</span>
-                    </div>
-
+                {/* Feature 2: Provider KYC Verification Trigger - Only show if not verified */}
+                {!user?.is_verified && (
                     <button
-                        onClick={handleLogout}
-                        className="logout-button"
-                        style={{
-                            marginLeft: "12px",
-                            padding: "8px 16px",
-                            background: "#fff2d6",
-                            border: "1px solid #ebd08d",
-                            borderRadius: "10px",
-                            color: "#835b0a",
-                            fontWeight: "600",
-                            fontSize: "13px",
-                            cursor: "pointer"
-                        }}
+                        onClick={() => setShowVerificationModal(true)}
+                        className="sn-btn sn-btn-accent"
+                        title="Click to check or update KYC Identity Verification"
                     >
-                        Sign out
+                        <Icon name="ShieldCheck" /> Verify Identity (KYC)
                     </button>
-                </div>
-            </header>
+                )}
+
+                <ProfileChip
+                    name={user?.name || "Provider"}
+                    subtitle={user?.isProfileBuilt ? "Verified Pro" : "Build Profile"}
+                    fallbackInitial="P"
+                    onClick={() => setShowProfileModal(true)}
+                    title="Click to view or edit your profile"
+                />
+                <button onClick={handleLogout} className="sn-btn sn-btn-secondary">
+                    Sign out
+                </button>
+            </AppHeader>
 
             {/* MAIN LAYOUT */}
             <div className="provider-layout">
@@ -737,7 +756,7 @@ function ProviderDashboard() {
                             className={`sidebar-item ${activeTab === "dashboard" ? "active" : ""}`}
                             style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
                         >
-                            <span>🏠</span>
+                            <span><Icon name="House" /></span>
                             Dashboard Overview
                         </button>
 
@@ -746,7 +765,7 @@ function ProviderDashboard() {
                             className={`sidebar-item ${activeTab === "services" ? "active" : ""}`}
                             style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
                         >
-                            <span>🛠</span>
+                            <span><Icon name="Wrench" /></span>
                             My Services
                             <span className="sidebar-count">{myServices.length}</span>
                         </button>
@@ -756,22 +775,45 @@ function ProviderDashboard() {
                             className={`sidebar-item ${activeTab === "bookings" ? "active" : ""}`}
                             style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
                         >
-                            <span>📅</span>
+                            <span><Icon name="Calendar" /></span>
                             Customer Bookings
                             {activeBookingsCount > 0 && (
-                                <span className="sidebar-count" style={{ background: "#c98e1b", color: "#fff" }}>
+                                <span className="sidebar-count" style={{ background: "var(--primary)", color: "var(--on-primary)" }}>
                                     {activeBookingsCount}
+                                </span>
+                            )}
+                            {totalUnread > 0 && (
+                                <span className="sidebar-count" style={{ background: "var(--danger)", color: "var(--on-primary)" }} title="Unread messages">
+                                    <Icon name="MessageCircle" /> {totalUnread}
                                 </span>
                             )}
                         </button>
 
                         {/* Feature 4: Portfolio Tab */}
                         <button
+                            onClick={() => setActiveTab("earnings")}
+                            className={`sidebar-item ${activeTab === "earnings" ? "active" : ""}`}
+                            style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
+                        >
+                            <span><Icon name="Wallet" /></span>
+                            Earnings
+                        </button>
+
+                        <button
+                            onClick={() => setActiveTab("availability")}
+                            className={`sidebar-item ${activeTab === "availability" ? "active" : ""}`}
+                            style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
+                        >
+                            <span><Icon name="CalendarDays" /></span>
+                            Availability
+                        </button>
+
+                        <button
                             onClick={() => setActiveTab("portfolio")}
                             className={`sidebar-item ${activeTab === "portfolio" ? "active" : ""}`}
                             style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
                         >
-                            <span>🎨</span>
+                            <span><Icon name="Palette" /></span>
                             Work Portfolio
                             <span className="sidebar-count">{portfolio.length}</span>
                         </button>
@@ -782,10 +824,10 @@ function ProviderDashboard() {
                             className={`sidebar-item ${activeTab === "custom-requests" ? "active" : ""}`}
                             style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
                         >
-                            <span>📢</span>
+                            <span><Icon name="Megaphone" /></span>
                             Custom Requests
                             {openRequests.length > 0 && (
-                                <span className="sidebar-count" style={{ background: "#c98e1b", color: "#fff" }}>
+                                <span className="sidebar-count" style={{ background: "var(--primary)", color: "var(--on-primary)" }}>
                                     {openRequests.length}
                                 </span>
                             )}
@@ -797,9 +839,9 @@ function ProviderDashboard() {
                             className={`sidebar-item ${activeTab === "service-areas" ? "active" : ""}`}
                             style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
                         >
-                            <span>📍</span>
+                            <span><Icon name="MapPin" /></span>
                             Service Areas
-                            <span className="sidebar-count" style={{ background: "#c98e1b", color: "#fff" }}>
+                            <span className="sidebar-count" style={{ background: "var(--primary)", color: "var(--on-primary)" }}>
                                 {serviceAreas.length + (user?.city ? 1 : 0)}
                             </span>
                         </button>
@@ -810,11 +852,11 @@ function ProviderDashboard() {
                             className="sidebar-item"
                             style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
                         >
-                            <span>🛡️</span>
+                            <span><Icon name="ShieldCheck" /></span>
                             Identity KYC
                             <span className="sidebar-count" style={{
-                                background: user?.is_verified ? "#22c55e" : "#f59e0b",
-                                color: "#fff"
+                                background: user?.is_verified ? "var(--success)" : "var(--accent-soft)",
+                                color: user?.is_verified ? "var(--on-primary)" : "var(--accent-text)"
                             }}>
                                 {user?.is_verified ? "✓ Verified" : "Pending"}
                             </span>
@@ -824,7 +866,7 @@ function ProviderDashboard() {
                     <div className="sidebar-bottom-section">
                         <div className="sidebar-divider"></div>
                         <div className="sidebar-promo">
-                            <span>💡 Pro Tip</span>
+                            <span><Icon name="Lightbulb" /> Pro Tip</span>
                             <p>Keep your service prices competitive and respond to booking requests quickly to earn top provider badges.</p>
                         </div>
                     </div>
@@ -833,11 +875,20 @@ function ProviderDashboard() {
                 {/* MAIN CONTENT AREA */}
                 <main className="provider-main">
 
+                    {/* Page heading */}
+                    <div className="sn-page-head">
+                        <div>
+                            <span className="sn-eyebrow">Provider portal</span>
+                            <h1>Welcome back, {user?.name?.split(" ")[0] || "Partner"}!</h1>
+                            <p>Manage your services, bookings and earnings in one place.</p>
+                        </div>
+                    </div>
+
                     {/* Feature 2: Provider Identity Verification Request Banner - ONLY show when verification is pending */}
                     {!user?.is_verified && (
                         <div style={{
-                            background: "linear-gradient(135deg, #fffbeb, #fef3c7)",
-                            border: "1px solid #fde68a",
+                            background: "linear-gradient(135deg, var(--surface-2), var(--accent-soft))",
+                            border: "1px solid var(--border)",
                             borderRadius: "16px",
                             padding: "16px 20px",
                             marginBottom: "24px",
@@ -848,24 +899,24 @@ function ProviderDashboard() {
                             gap: "16px"
                         }}>
                             <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
-                                <span style={{ fontSize: "32px" }}>⚠️</span>
+                                <span style={{ fontSize: "32px" }}><Icon name="TriangleAlert" /></span>
                                 <div>
                                     <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                                        <strong style={{ color: "#92400e", fontSize: "15px" }}>
+                                        <strong style={{ color: "var(--warning)", fontSize: "15px" }}>
                                             Identity Verification Pending
                                         </strong>
                                         <span style={{
-                                            background: "#f59e0b",
-                                            color: "#ffffff",
+                                            background: "var(--accent-soft)",
+                                            color: "var(--accent-text)",
                                             fontSize: "11px",
-                                            fontWeight: "800",
+                                            fontWeight: "700",
                                             padding: "2px 8px",
                                             borderRadius: "10px"
                                         }}>
                                             ACTION RECOMMENDED
                                         </span>
                                     </div>
-                                    <p style={{ margin: "4px 0 0", fontSize: "13px", color: "#b45309" }}>
+                                    <p style={{ margin: "4px 0 0", fontSize: "13px", color: "var(--warning)" }}>
                                         Complete your quick KYC identity check to display the verified badge and attract more bookings.
                                     </p>
                                 </div>
@@ -874,64 +925,61 @@ function ProviderDashboard() {
                             <button
                                 onClick={() => setShowVerificationModal(true)}
                                 style={{
-                                    background: "linear-gradient(135deg, #e4a62b, #c98e1b)",
-                                    color: "#ffffff",
+                                    background: "var(--primary)",
+                                    color: "var(--on-primary)",
                                     border: "none",
                                     padding: "9px 18px",
                                     borderRadius: "10px",
                                     fontWeight: "700",
                                     fontSize: "13px",
                                     cursor: "pointer",
-                                    boxShadow: "0 2px 8px rgba(201,142,27,0.3)"
+                                    boxShadow: "0 2px 8px color-mix(in srgb, var(--accent) 30%, transparent)"
                                 }}
                             >
-                                🛡️ Verify Identity Now
+                                <Icon name="ShieldCheck" /> Verify Identity Now
                             </button>
                         </div>
                     )}
 
-                    {/* TOP STATS ROW */}
-                    <section className="provider-stats-grid">
-                        <div className="provider-stat-card">
-                            <div className="stat-icon-wrap earnings-icon">💰</div>
-                            <div>
-                                <span className="stat-card-label">Total Realized Revenue</span>
-                                <h3 className="stat-card-value">₹{totalEarnings.toLocaleString()}</h3>
-                                <span className="stat-card-change positive">From completed bookings</span>
-                            </div>
-                        </div>
-
-                        <div className="provider-stat-card">
-                            <div className="stat-icon-wrap bookings-icon">📅</div>
-                            <div>
-                                <span className="stat-card-label">Active Bookings</span>
-                                <h3 className="stat-card-value">{activeBookingsCount}</h3>
-                                <span className="stat-card-change">Pending & Accepted</span>
-                            </div>
-                        </div>
-
-                        <div className="provider-stat-card">
-                            <div className="stat-icon-wrap clients-icon">🛠</div>
-                            <div>
-                                <span className="stat-card-label">Offered Services</span>
-                                <h3 className="stat-card-value">{myServices.length}</h3>
-                                <span className="stat-card-change positive">Active in catalog</span>
-                            </div>
-                        </div>
-
-                        <div className="provider-stat-card">
-                            <div className="stat-icon-wrap rating-icon">⭐</div>
-                            <div>
-                                <span className="stat-card-label">Completed Jobs</span>
-                                <h3 className="stat-card-value">{completedBookings.length}</h3>
-                                <span className="stat-card-change positive">100% Satisfaction</span>
-                            </div>
-                        </div>
-                    </section>
+                    <StatGrid>
+                        <StatCard icon="Wallet" label="Total realized revenue" value={`₹${totalEarnings.toLocaleString()}`} hint="From paid bookings" />
+                        <StatCard icon="Calendar" label="Active bookings" value={activeBookingsCount} hint="Pending & accepted" />
+                        <StatCard icon="Wrench" label="Offered services" value={myServices.length} hint="Active in catalog" />
+                        <StatCard
+                            icon="Star"
+                            label="Completed jobs"
+                            value={completedBookings.length}
+                            hint={overallRating ? `★ ${overallRating} from ${totalReviews} review${totalReviews === 1 ? "" : "s"}` : "No reviews yet"}
+                        />
+                    </StatGrid>
 
                     {/* ================================
                         MEMBER 2: MY SERVICES SECTION
                     ================================ */}
+                    {activeTab === "earnings" && (
+                        <section className="provider-section" style={{ marginTop: "24px" }}>
+                            <div className="provider-section-header">
+                                <div>
+                                    <span className="section-label">EARNINGS</span>
+                                    <h2>Your Earnings</h2>
+                                </div>
+                            </div>
+                            <EarningsPanel token={token} />
+                        </section>
+                    )}
+
+                    {activeTab === "availability" && (
+                        <section className="provider-section" style={{ marginTop: "24px" }}>
+                            <div className="provider-section-header">
+                                <div>
+                                    <span className="section-label">AVAILABILITY</span>
+                                    <h2>Working Hours & Days Off</h2>
+                                </div>
+                            </div>
+                            <AvailabilityPanel token={token} />
+                        </section>
+                    )}
+
                     {(activeTab === "dashboard" || activeTab === "services") && (
                         <section className="provider-section" style={{ marginTop: "24px" }}>
                             <div className="provider-section-header">
@@ -949,20 +997,20 @@ function ProviderDashboard() {
                             </div>
 
                             {servicesLoading ? (
-                                <div style={{ textAlign: "center", padding: "30px 0", color: "#8a7536" }}>
+                                <div style={{ textAlign: "center", padding: "30px 0", color: "var(--text-3)" }}>
                                     Loading your services...
                                 </div>
                             ) : myServices.length === 0 ? (
                                 <div style={{
                                     textAlign: "center",
                                     padding: "40px 20px",
-                                    background: "#ffffff",
+                                    background: "var(--surface)",
                                     borderRadius: "16px",
-                                    border: "1px dashed #ebd08d"
+                                    border: "1px dashed var(--border)"
                                 }}>
-                                    <span style={{ fontSize: "36px" }}>🛠</span>
-                                    <h3 style={{ marginTop: "12px", color: "#382d12" }}>You haven't listed any services yet</h3>
-                                    <p style={{ color: "#7a6b47", fontSize: "14px" }}>
+                                    <span style={{ fontSize: "36px" }}><Icon name="Wrench" /></span>
+                                    <h3 style={{ marginTop: "12px", color: "var(--text)" }}>You haven't listed any services yet</h3>
+                                    <p style={{ color: "var(--text-3)", fontSize: "14px" }}>
                                         Offer your expertise to local customers by adding your first service!
                                     </p>
                                     <button
@@ -978,26 +1026,26 @@ function ProviderDashboard() {
                                     {myServices.map((srv) => (
                                         <div className="provider-service-card" key={srv.service_id}>
                                             <div className="provider-service-icon">
-                                                {getCategoryIcon(srv.service_categories?.category_name)}
+                                                <Icon name={getCategoryIcon(srv.service_categories?.category_name)} />
                                             </div>
 
                                             <div className="provider-service-info">
-                                                <span style={{ color: "#c98e1b", fontWeight: "800" }}>
+                                                <span style={{ color: "var(--accent-text)", fontWeight: "700" }}>
                                                     {srv.service_categories?.category_name || "GENERAL SERVICE"}
                                                 </span>
                                                 <h3>{srv.service_name}</h3>
                                                 <p>{srv.description}</p>
 
                                                 <div className="provider-service-meta">
-                                                    <span>📍 {srv.location || "Bengaluru"}</span>
-                                                    <span>⏱ {srv.duration_minutes || 60} mins</span>
+                                                    <span><Icon name="MapPin" /> {srv.location || "Bengaluru"}</span>
+                                                    <span><Icon name="Timer" /> {srv.duration_minutes || 60} mins</span>
                                                     <span style={{
                                                         padding: "2px 8px",
                                                         borderRadius: "12px",
                                                         fontSize: "11px",
                                                         fontWeight: "700",
-                                                        background: srv.availability ? "#e1faea" : "#ffe6e6",
-                                                        color: srv.availability ? "#107c39" : "#c41c1c"
+                                                        background: srv.availability ? "var(--success-bg)" : "var(--danger-bg)",
+                                                        color: srv.availability ? "var(--success)" : "var(--danger)"
                                                     }}>
                                                         {srv.availability ? "Active" : "Paused"}
                                                     </span>
@@ -1015,22 +1063,22 @@ function ProviderDashboard() {
                                                     onClick={() => setEditingService(srv)}
                                                     style={{ cursor: "pointer" }}
                                                 >
-                                                    Edit ✏️
+                                                    Edit <Icon name="Pencil" />
                                                 </button>
                                                 <button
                                                     onClick={() => handleDeleteService(srv.service_id)}
                                                     style={{
                                                         padding: "8px 16px",
-                                                        background: "#ffebeb",
-                                                        border: "1px solid #ffcccc",
+                                                        background: "var(--danger-bg)",
+                                                        border: "1px solid var(--danger-border)",
                                                         borderRadius: "10px",
-                                                        color: "#c41c1c",
+                                                        color: "var(--danger)",
                                                         fontWeight: "700",
                                                         fontSize: "13px",
                                                         cursor: "pointer"
                                                     }}
                                                 >
-                                                    Delete 🗑
+                                                    Delete <Icon name="Trash2" />
                                                 </button>
                                             </div>
                                         </div>
@@ -1068,9 +1116,9 @@ function ProviderDashboard() {
                                         style={{
                                             padding: "8px 16px",
                                             borderRadius: "20px",
-                                            border: bookingFilterTab === tab ? "2px solid #c98e1b" : "1px solid #ebd08d",
-                                            background: bookingFilterTab === tab ? "#c98e1b" : "#ffffff",
-                                            color: bookingFilterTab === tab ? "#ffffff" : "#68501e",
+                                            border: bookingFilterTab === tab ? "2px solid var(--accent)" : "1px solid var(--border)",
+                                            background: bookingFilterTab === tab ? "var(--primary)" : "var(--surface)",
+                                            color: bookingFilterTab === tab ? "var(--on-primary)" : "var(--text-2)",
                                             fontWeight: "700",
                                             fontSize: "13px",
                                             cursor: "pointer",
@@ -1083,20 +1131,20 @@ function ProviderDashboard() {
                             </div>
 
                             {bookingsLoading ? (
-                                <div style={{ textAlign: "center", padding: "30px 0", color: "#8a7536" }}>
+                                <div style={{ textAlign: "center", padding: "30px 0", color: "var(--text-3)" }}>
                                     Loading customer bookings...
                                 </div>
                             ) : filteredBookings.length === 0 ? (
                                 <div style={{
                                     textAlign: "center",
                                     padding: "40px 20px",
-                                    background: "#ffffff",
+                                    background: "var(--surface)",
                                     borderRadius: "16px",
-                                    border: "1px dashed #ebd08d"
+                                    border: "1px dashed var(--border)"
                                 }}>
-                                    <span style={{ fontSize: "32px" }}>📅</span>
-                                    <h3 style={{ marginTop: "10px", color: "#382d12" }}>No {bookingFilterTab} bookings</h3>
-                                    <p style={{ color: "#7a6b47", fontSize: "14px" }}>
+                                    <span style={{ fontSize: "32px" }}><Icon name="Calendar" /></span>
+                                    <h3 style={{ marginTop: "10px", color: "var(--text)" }}>No {bookingFilterTab} bookings</h3>
+                                    <p style={{ color: "var(--text-3)", fontSize: "14px" }}>
                                         New customer orders for your services will appear here automatically.
                                     </p>
                                 </div>
@@ -1113,16 +1161,16 @@ function ProviderDashboard() {
                                             <div
                                                 key={bk.booking_id}
                                                 style={{
-                                                    background: "#ffffff",
+                                                    background: "var(--surface)",
                                                     borderRadius: "16px",
                                                     padding: "20px",
-                                                    border: "1px solid #f1e0a8",
+                                                    border: "1px solid var(--border)",
                                                     display: "flex",
                                                     alignItems: "center",
                                                     justifyContent: "space-between",
                                                     flexWrap: "wrap",
                                                     gap: "16px",
-                                                    boxShadow: "0 4px 15px rgba(201, 142, 27, 0.05)"
+                                                    boxShadow: "0 4px 15px color-mix(in srgb, var(--accent) 5%, transparent)"
                                                 }}
                                             >
                                                 <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
@@ -1130,36 +1178,46 @@ function ProviderDashboard() {
                                                         width: "52px",
                                                         height: "52px",
                                                         borderRadius: "14px",
-                                                        background: "#fff6de",
+                                                        background: "var(--surface-2)",
                                                         display: "flex",
                                                         alignItems: "center",
                                                         justifyContent: "center",
                                                         fontSize: "24px"
                                                     }}>
-                                                        {getCategoryIcon(bk.services?.service_categories?.category_name)}
+                                                        <Icon name={getCategoryIcon(bk.services?.service_categories?.category_name)} />
                                                     </div>
 
                                                     <div>
                                                         <span style={{
                                                             fontSize: "11px",
-                                                            fontWeight: "800",
-                                                            color: "#c98e1b",
+                                                            fontWeight: "700",
+                                                            color: "var(--accent-text)",
                                                             textTransform: "uppercase"
                                                         }}>
                                                             {bk.services?.service_name || "Service Order"}
                                                         </span>
-                                                        <h3 style={{ margin: "2px 0 4px 0", fontSize: "17px", color: "#24202b" }}>
+                                                        <h3 style={{ margin: "2px 0 4px 0", fontSize: "17px", color: "var(--text)" }}>
                                                             Customer: {bk.customer?.full_name || "Client"}
                                                         </h3>
-                                                        <p style={{ margin: 0, fontSize: "13px", color: "#7a6b47" }}>
-                                                            📅 Scheduled: <strong>{bk.booking_date}</strong> at <strong>{bk.booking_time}</strong>
+                                                        <p style={{ margin: 0, fontSize: "13px", color: "var(--text-3)" }}>
+                                                            <Icon name="Calendar" /> Scheduled: <strong>{bk.booking_date}</strong> at <strong>{bk.booking_time}</strong>
                                                         </p>
-                                                        <p style={{ margin: "4px 0 0 0", fontSize: "12px", color: "#8a7536" }}>
-                                                            📍 Address: {bk.address}
+                                                        {bk.is_intercity && (
+                                                            <p style={{ margin: "6px 0 0 0", fontSize: "12px", fontWeight: "700", color: "var(--violet)" }}>
+                                                                <Icon name="Truck" /> Inter-city request{Number(bk.travel_fee) > 0 ? ` · includes ₹${bk.travel_fee} travel fee` : ""}
+                                                                {bk.requote_status === "pending_customer" && (
+                                                                    <span style={{ color: "var(--warning)" }}> · Your new price ₹{bk.requoted_amount} is waiting for the customer</span>
+                                                                )}
+                                                                {bk.requote_status === "rejected" && <span style={{ color: "var(--danger)" }}> · Customer declined your new price</span>}
+                                                                {bk.requote_status === "accepted" && <span style={{ color: "var(--success)" }}> · Customer accepted ₹{bk.total_amount}</span>}
+                                                            </p>
+                                                        )}
+                                                        <p style={{ margin: "4px 0 0 0", fontSize: "12px", color: "var(--text-3)" }}>
+                                                            <Icon name="MapPin" /> Address: {bk.address}
                                                         </p>
                                                         {bk.customer?.phone && (
-                                                            <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "#68501e" }}>
-                                                                📞 Phone: {bk.customer.phone}
+                                                            <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "var(--text-2)" }}>
+                                                                <Icon name="Phone" /> Phone: {bk.customer.phone}
                                                             </p>
                                                         )}
                                                     </div>
@@ -1167,7 +1225,7 @@ function ProviderDashboard() {
 
                                                 <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
                                                     <div style={{ textAlign: "right" }}>
-                                                        <strong style={{ fontSize: "18px", color: "#382d12" }}>
+                                                        <strong style={{ fontSize: "18px", color: "var(--text)" }}>
                                                             ₹{bk.total_amount}
                                                         </strong>
                                                         <div style={{ marginTop: "4px", display: "flex", gap: "6px", justifyContent: "flex-end" }}>
@@ -1175,16 +1233,16 @@ function ProviderDashboard() {
                                                                 padding: "4px 10px",
                                                                 borderRadius: "20px",
                                                                 fontSize: "11px",
-                                                                fontWeight: "800",
+                                                                fontWeight: "700",
                                                                 textTransform: "uppercase",
                                                                 background:
-                                                                    isPending ? "#fff4cc" :
-                                                                    isAccepted ? "#dcf4ff" :
-                                                                    isCompleted ? "#e1faea" : "#ffe6e6",
+                                                                    isPending ? "var(--accent-soft)" :
+                                                                    isAccepted ? "var(--info-bg)" :
+                                                                    isCompleted ? "var(--success-bg)" : "var(--danger-bg)",
                                                                 color:
-                                                                    isPending ? "#916a00" :
-                                                                    isAccepted ? "#006c99" :
-                                                                    isCompleted ? "#107c39" : "#c41c1c"
+                                                                    isPending ? "var(--text-2)" :
+                                                                    isAccepted ? "var(--info)" :
+                                                                    isCompleted ? "var(--success)" : "var(--danger)"
                                                             }}>
                                                                 {status}
                                                             </span>
@@ -1198,11 +1256,11 @@ function ProviderDashboard() {
                                                                         padding: "4px 10px",
                                                                         borderRadius: "20px",
                                                                         fontSize: "11px",
-                                                                        fontWeight: "800",
+                                                                        fontWeight: "700",
                                                                         textTransform: "uppercase",
-                                                                        background: isPaid ? "#e1faea" : "#fff8e6",
-                                                                        color: isPaid ? "#107c39" : "#835b0a",
-                                                                        border: isPaid ? "1px solid #b7ebd0" : "1px solid #ebd08d"
+                                                                        background: isPaid ? "var(--success-bg)" : "var(--surface-2)",
+                                                                        color: isPaid ? "var(--success)" : "var(--text-2)",
+                                                                        border: isPaid ? "1px solid var(--success-border)" : "1px solid var(--border)"
                                                                     }}>
                                                                         {isPaid ? "✓ Paid" : "Unpaid"}
                                                                     </span>
@@ -1212,14 +1270,68 @@ function ProviderDashboard() {
                                                     </div>
 
                                                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                                                        {isPending && bk.is_intercity && requoteBookingId === bk.booking_id && (
+                                                            <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap", width: "100%", padding: "10px", background: "var(--violet-bg)", border: "1px solid var(--violet-border)", borderRadius: "10px" }}>
+                                                                <span style={{ fontSize: "12px", fontWeight: "700", color: "var(--violet)" }}>New price ₹</span>
+                                                                <input
+                                                                    type="number"
+                                                                    min="1"
+                                                                    value={requoteAmount}
+                                                                    onChange={(e) => setRequoteAmount(e.target.value)}
+                                                                    style={{ width: "90px", padding: "6px 8px", borderRadius: "6px", border: "1px solid var(--violet-border)", fontSize: "13px" }}
+                                                                />
+                                                                <input
+                                                                    type="text"
+                                                                    value={requoteNote}
+                                                                    maxLength={300}
+                                                                    onChange={(e) => setRequoteNote(e.target.value)}
+                                                                    placeholder="Reason, e.g. 60 km travel + tolls"
+                                                                    style={{ flex: 1, minWidth: "160px", padding: "6px 8px", borderRadius: "6px", border: "1px solid var(--violet-border)", fontSize: "13px" }}
+                                                                />
+                                                                <button
+                                                                    onClick={() => handleSendRequote(bk.booking_id)}
+                                                                    disabled={requoteSubmitting}
+                                                                    style={{ padding: "7px 12px", background: "var(--violet)", color: "var(--on-primary)", border: "none", borderRadius: "8px", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}
+                                                                >
+                                                                    {requoteSubmitting ? "Sending..." : "Send price"}
+                                                                </button>
+                                                                <button
+                                                                    onClick={() => setRequoteBookingId(null)}
+                                                                    style={{ padding: "7px 10px", background: "var(--surface)", color: "var(--violet)", border: "1px solid var(--violet-border)", borderRadius: "8px", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}
+                                                                >
+                                                                    Cancel
+                                                                </button>
+                                                            </div>
+                                                        )}
+
+                                                        {isPending && bk.is_intercity && bk.requote_status !== "pending_customer" && requoteBookingId !== bk.booking_id && (
+                                                            <button
+                                                                onClick={() => openRequoteForm(bk)}
+                                                                style={{
+                                                                    padding: "8px 14px",
+                                                                    background: "var(--violet-bg)",
+                                                                    color: "var(--violet)",
+                                                                    border: "1px solid var(--violet-border)",
+                                                                    borderRadius: "8px",
+                                                                    fontWeight: "700",
+                                                                    fontSize: "13px",
+                                                                    cursor: "pointer"
+                                                                }}
+                                                                title="Ask for a different price to cover travel"
+                                                            >
+                                                                ₹ Requote
+                                                            </button>
+                                                        )}
+
                                                         {isPending && (
                                                             <>
+                                                                {bk.requote_status !== "pending_customer" && (
                                                                 <button
                                                                     onClick={() => handleUpdateBookingStatus(bk.booking_id, "accepted")}
                                                                     style={{
                                                                         padding: "8px 14px",
-                                                                        background: "#107c39",
-                                                                        color: "#ffffff",
+                                                                        background: "var(--success)",
+                                                                        color: "var(--on-primary)",
                                                                         border: "none",
                                                                         borderRadius: "8px",
                                                                         fontWeight: "700",
@@ -1229,13 +1341,14 @@ function ProviderDashboard() {
                                                                 >
                                                                     ✓ Accept
                                                                 </button>
+                                                                )}
                                                                 <button
                                                                     onClick={() => handleUpdateBookingStatus(bk.booking_id, "cancelled")}
                                                                     style={{
                                                                         padding: "8px 14px",
-                                                                        background: "#ffebeb",
-                                                                        color: "#c41c1c",
-                                                                        border: "1px solid #ffcccc",
+                                                                        background: "var(--danger-bg)",
+                                                                        color: "var(--danger)",
+                                                                        border: "1px solid var(--danger-border)",
                                                                         borderRadius: "8px",
                                                                         fontWeight: "700",
                                                                         fontSize: "13px",
@@ -1253,8 +1366,8 @@ function ProviderDashboard() {
                                                                     onClick={() => handleUpdateBookingStatus(bk.booking_id, "completed")}
                                                                     style={{
                                                                         padding: "8px 14px",
-                                                                        background: "#c98e1b",
-                                                                        color: "#ffffff",
+                                                                        background: "var(--primary)",
+                                                                        color: "var(--on-primary)",
                                                                         border: "none",
                                                                         borderRadius: "8px",
                                                                         fontWeight: "700",
@@ -1268,9 +1381,9 @@ function ProviderDashboard() {
                                                                     onClick={() => handleUpdateBookingStatus(bk.booking_id, "cancelled")}
                                                                     style={{
                                                                         padding: "8px 14px",
-                                                                        background: "#ffebeb",
-                                                                        color: "#c41c1c",
-                                                                        border: "1px solid #ffcccc",
+                                                                        background: "var(--danger-bg)",
+                                                                        color: "var(--danger)",
+                                                                        border: "1px solid var(--danger-border)",
                                                                         borderRadius: "8px",
                                                                         fontWeight: "700",
                                                                         fontSize: "13px",
@@ -1282,16 +1395,54 @@ function ProviderDashboard() {
                                                             </>
                                                         )}
 
+                                                        {!isCancelled && (
+                                                            <button
+                                                                onClick={() => setChatBooking(bk)}
+                                                                style={{
+                                                                    position: "relative",
+                                                                    padding: "8px 14px",
+                                                                    background: "var(--surface)",
+                                                                    border: "1px solid var(--border)",
+                                                                    borderRadius: "8px",
+                                                                    fontWeight: "700",
+                                                                    fontSize: "13px",
+                                                                    color: "var(--text-2)",
+                                                                    cursor: "pointer"
+                                                                }}
+                                                            >
+                                                                <Icon name="MessageCircle" /> Message
+                                                                {unreadByBooking[bk.booking_id] > 0 && (
+                                                                    <span style={{
+                                                                        position: "absolute",
+                                                                        top: "-7px",
+                                                                        right: "-7px",
+                                                                        minWidth: "18px",
+                                                                        height: "18px",
+                                                                        padding: "0 5px",
+                                                                        borderRadius: "9px",
+                                                                        background: "var(--danger)",
+                                                                        color: "var(--on-primary)",
+                                                                        fontSize: "11px",
+                                                                        lineHeight: "18px",
+                                                                        textAlign: "center",
+                                                                        boxSizing: "border-box"
+                                                                    }}>
+                                                                        {unreadByBooking[bk.booking_id]}
+                                                                    </span>
+                                                                )}
+                                                            </button>
+                                                        )}
+
                                                         <button
                                                             onClick={() => setSelectedBookingDetails(bk)}
                                                             style={{
                                                                 padding: "8px 14px",
-                                                                background: "#fff6de",
-                                                                border: "1px solid #ebd08d",
+                                                                background: "var(--surface-2)",
+                                                                border: "1px solid var(--border)",
                                                                 borderRadius: "8px",
                                                                 fontWeight: "600",
                                                                 fontSize: "13px",
-                                                                color: "#835b0a",
+                                                                color: "var(--text-2)",
                                                                 cursor: "pointer"
                                                             }}
                                                         >
@@ -1310,13 +1461,13 @@ function ProviderDashboard() {
                     {/* ================================
                         FEATURE 4: PROVIDER PORTFOLIO SECTION
                     ================================ */}
-                    {(activeTab === "portfolio" || activeTab === "dashboard") && (
+                    {activeTab === "portfolio" && (
                         <section className="provider-section" style={{ marginTop: "32px" }}>
                             <div className="provider-section-header">
                                 <div>
                                     <span className="section-label">VERIFIED WORK & PORTFOLIO</span>
                                     <h2>Craftsmanship Showcase</h2>
-                                    <p style={{ margin: "4px 0 0", fontSize: "13px", color: "#8a7536" }}>
+                                    <p style={{ margin: "4px 0 0", fontSize: "13px", color: "var(--text-3)" }}>
                                         Upload real photos of your past work (blouse stitching, bridal makeup, meals, carpentry). Clients view your portfolio before booking.
                                     </p>
                                 </div>
@@ -1330,20 +1481,20 @@ function ProviderDashboard() {
                             </div>
 
                             {portfolioLoading ? (
-                                <div style={{ textAlign: "center", padding: "30px 0", color: "#8a7536" }}>
+                                <div style={{ textAlign: "center", padding: "30px 0", color: "var(--text-3)" }}>
                                     Loading your portfolio showcase...
                                 </div>
                             ) : portfolio.length === 0 ? (
                                 <div style={{
                                     textAlign: "center",
                                     padding: "40px 20px",
-                                    background: "#ffffff",
+                                    background: "var(--surface)",
                                     borderRadius: "16px",
-                                    border: "1px dashed #ebd08d"
+                                    border: "1px dashed var(--border)"
                                 }}>
-                                    <span style={{ fontSize: "36px" }}>📷</span>
-                                    <h3 style={{ marginTop: "12px", color: "#382d12" }}>No portfolio items uploaded yet</h3>
-                                    <p style={{ color: "#7a6b47", fontSize: "14px" }}>
+                                    <span style={{ fontSize: "36px" }}><Icon name="Camera" /></span>
+                                    <h3 style={{ marginTop: "12px", color: "var(--text)" }}>No portfolio items uploaded yet</h3>
+                                    <p style={{ color: "var(--text-3)", fontSize: "14px" }}>
                                         Showcase your real work to build credibility and win high-paying customers!
                                     </p>
                                     <button
@@ -1364,16 +1515,16 @@ function ProviderDashboard() {
                                         <div
                                             key={item.id}
                                             style={{
-                                                background: "#ffffff",
+                                                background: "var(--surface)",
                                                 borderRadius: "16px",
                                                 overflow: "hidden",
-                                                border: item.is_primary ? "2px solid #c98e1b" : "1px solid #ebd08d",
-                                                boxShadow: "0 4px 15px rgba(201, 142, 27, 0.08)",
+                                                border: item.is_primary ? "2px solid var(--accent)" : "1px solid var(--border)",
+                                                boxShadow: "0 4px 15px color-mix(in srgb, var(--accent) 8%, transparent)",
                                                 display: "flex",
                                                 flexDirection: "column"
                                             }}
                                         >
-                                            <div style={{ height: "180px", position: "relative", backgroundColor: "#fbf9f4" }}>
+                                            <div style={{ height: "180px", position: "relative", backgroundColor: "var(--surface-2)" }}>
                                                 <img
                                                     src={item.image_url}
                                                     alt={item.caption || "Portfolio item"}
@@ -1384,20 +1535,20 @@ function ProviderDashboard() {
                                                         position: "absolute",
                                                         top: "10px",
                                                         left: "10px",
-                                                        background: "#c98e1b",
-                                                        color: "#ffffff",
+                                                        background: "var(--primary)",
+                                                        color: "var(--on-primary)",
                                                         fontSize: "10px",
-                                                        fontWeight: "800",
+                                                        fontWeight: "700",
                                                         padding: "4px 8px",
                                                         borderRadius: "12px"
                                                     }}>
-                                                        ⭐ PRIMARY COVER
+                                                        <Icon name="Star" /> PRIMARY COVER
                                                     </span>
                                                 )}
                                             </div>
                                             <div style={{ padding: "14px", flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
                                                 <div>
-                                                    <p style={{ margin: 0, fontSize: "13px", color: "#382d12", fontWeight: "600" }}>
+                                                    <p style={{ margin: 0, fontSize: "13px", color: "var(--text)", fontWeight: "600" }}>
                                                         {item.caption || "Craftsmanship Sample"}
                                                     </p>
                                                 </div>
@@ -1409,9 +1560,9 @@ function ProviderDashboard() {
                                                                 flex: 1,
                                                                 padding: "6px",
                                                                 borderRadius: "8px",
-                                                                border: "1px solid #ebd08d",
-                                                                background: "#fff9eb",
-                                                                color: "#835b0a",
+                                                                border: "1px solid var(--border)",
+                                                                background: "var(--surface-2)",
+                                                                color: "var(--text-2)",
                                                                 fontSize: "12px",
                                                                 fontWeight: "700",
                                                                 cursor: "pointer"
@@ -1426,9 +1577,9 @@ function ProviderDashboard() {
                                                             flex: 1,
                                                             padding: "6px",
                                                             borderRadius: "8px",
-                                                            border: "1px solid #fecaca",
-                                                            background: "#fef2f2",
-                                                            color: "#b91c1c",
+                                                            border: "1px solid var(--danger-border)",
+                                                            background: "var(--danger-bg)",
+                                                            color: "var(--danger)",
                                                             fontSize: "12px",
                                                             fontWeight: "700",
                                                             cursor: "pointer"
@@ -1448,13 +1599,13 @@ function ProviderDashboard() {
                     {/* ================================
                         FEATURE 5: CUSTOM SERVICE REQUESTS (MARKETPLACE)
                     ================================ */}
-                    {(activeTab === "custom-requests" || activeTab === "dashboard") && (
+                    {activeTab === "custom-requests" && (
                         <section className="provider-section" style={{ marginTop: "32px" }}>
                             <div className="provider-section-header">
                                 <div>
                                     <span className="section-label">CUSTOM CLIENT REQUESTS</span>
                                     <h2>Open Customer Requests (Bidding Marketplace)</h2>
-                                    <p style={{ margin: "4px 0 0", fontSize: "13px", color: "#8a7536" }}>
+                                    <p style={{ margin: "4px 0 0", fontSize: "13px", color: "var(--text-3)" }}>
                                         Clients submit unique bespoke requirements with target budgets and deadlines. Review requirements and submit your price quote to win the job.
                                     </p>
                                 </div>
@@ -1470,9 +1621,9 @@ function ProviderDashboard() {
                             {quoteSuccessMsg && (
                                 <div style={{
                                     padding: "12px 18px",
-                                    background: "#e1faea",
-                                    border: "1px solid #a3e9be",
-                                    color: "#107c39",
+                                    background: "var(--success-bg)",
+                                    border: "1px solid var(--success-border)",
+                                    color: "var(--success)",
                                     borderRadius: "12px",
                                     fontWeight: "700",
                                     fontSize: "14px",
@@ -1483,20 +1634,20 @@ function ProviderDashboard() {
                             )}
 
                             {openRequestsLoading ? (
-                                <div style={{ textAlign: "center", padding: "30px 0", color: "#8a7536" }}>
+                                <div style={{ textAlign: "center", padding: "30px 0", color: "var(--text-3)" }}>
                                     Loading open customer requests...
                                 </div>
                             ) : openRequests.length === 0 ? (
                                 <div style={{
                                     textAlign: "center",
                                     padding: "40px 20px",
-                                    background: "#ffffff",
+                                    background: "var(--surface)",
                                     borderRadius: "16px",
-                                    border: "1px dashed #ebd08d"
+                                    border: "1px dashed var(--border)"
                                 }}>
-                                    <span style={{ fontSize: "36px" }}>📢</span>
-                                    <h3 style={{ marginTop: "12px", color: "#382d12" }}>No open custom requests right now</h3>
-                                    <p style={{ color: "#7a6b47", fontSize: "14px" }}>
+                                    <span style={{ fontSize: "36px" }}><Icon name="Megaphone" /></span>
+                                    <h3 style={{ marginTop: "12px", color: "var(--text)" }}>No open custom requests right now</h3>
+                                    <p style={{ color: "var(--text-3)", fontSize: "14px" }}>
                                         When customers post tailored requirements in your area, they will appear here for bidding.
                                     </p>
                                 </div>
@@ -1506,39 +1657,39 @@ function ProviderDashboard() {
                                         <div
                                             key={req.id}
                                             style={{
-                                                background: "#ffffff",
+                                                background: "var(--surface)",
                                                 borderRadius: "16px",
                                                 padding: "22px",
-                                                border: "1px solid #f1e0a8",
-                                                boxShadow: "0 4px 15px rgba(201, 142, 27, 0.06)"
+                                                border: "1px solid var(--border)",
+                                                boxShadow: "0 4px 15px color-mix(in srgb, var(--accent) 6%, transparent)"
                                             }}
                                         >
                                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px" }}>
                                                 <div>
                                                     <span style={{
                                                         fontSize: "11px",
-                                                        fontWeight: "800",
-                                                        color: "#c98e1b",
+                                                        fontWeight: "700",
+                                                        color: "var(--accent-text)",
                                                         textTransform: "uppercase"
                                                     }}>
                                                         {req.category}
                                                     </span>
-                                                    <h3 style={{ margin: "4px 0", fontSize: "18px", color: "#24202b" }}>
+                                                    <h3 style={{ margin: "4px 0", fontSize: "18px", color: "var(--text)" }}>
                                                         {req.title}
                                                     </h3>
-                                                    <p style={{ margin: "4px 0", fontSize: "13px", color: "#7a6b47" }}>
-                                                        Client: <strong>{req.customer_name}</strong> · 📍 Location: {req.location}
+                                                    <p style={{ margin: "4px 0", fontSize: "13px", color: "var(--text-3)" }}>
+                                                        Client: <strong>{req.customer_name}</strong> · <Icon name="MapPin" /> Location: {req.location}
                                                     </p>
                                                 </div>
 
                                                 <div style={{ textAlign: "right" }}>
-                                                    <span style={{ fontSize: "12px", color: "#8a7536" }}>Client Target Budget</span>
-                                                    <div style={{ fontSize: "20px", fontWeight: "800", color: "#382d12" }}>
+                                                    <span style={{ fontSize: "12px", color: "var(--text-3)" }}>Client Target Budget</span>
+                                                    <div style={{ fontSize: "20px", fontWeight: "700", color: "var(--text)" }}>
                                                         ₹{req.budget}
                                                     </div>
                                                     {req.deadline && (
-                                                        <span style={{ fontSize: "11px", color: "#c41c1c", fontWeight: "700" }}>
-                                                            ⏱ Needed by: {req.deadline}
+                                                        <span style={{ fontSize: "11px", color: "var(--danger)", fontWeight: "700" }}>
+                                                            <Icon name="Timer" /> Needed by: {req.deadline}
                                                         </span>
                                                     )}
                                                 </div>
@@ -1547,26 +1698,26 @@ function ProviderDashboard() {
                                             <div style={{
                                                 margin: "14px 0",
                                                 padding: "12px 16px",
-                                                background: "#faf8f5",
+                                                background: "var(--surface-2)",
                                                 borderRadius: "10px",
                                                 fontSize: "13px",
-                                                color: "#382d12",
+                                                color: "var(--text)",
                                                 lineHeight: "1.5"
                                             }}>
                                                 {req.description}
                                             </div>
 
                                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-                                                <span style={{ fontSize: "12px", color: "#8a7536" }}>
-                                                    💬 {req.responses_count || 0} provider quote(s) received
+                                                <span style={{ fontSize: "12px", color: "var(--text-3)" }}>
+                                                    <Icon name="MessageCircle" /> {req.responses_count || 0} provider quote(s) received
                                                 </span>
 
                                                 {req.has_responded ? (
                                                     <span style={{
                                                         padding: "6px 14px",
                                                         borderRadius: "20px",
-                                                        background: "#e1faea",
-                                                        color: "#107c39",
+                                                        background: "var(--success-bg)",
+                                                        color: "var(--success)",
                                                         fontSize: "12px",
                                                         fontWeight: "700"
                                                     }}>
@@ -1578,9 +1729,9 @@ function ProviderDashboard() {
                                                         style={{
                                                             padding: "6px 14px",
                                                             borderRadius: "8px",
-                                                            border: "1px solid #ebd08d",
-                                                            background: "#ffffff",
-                                                            color: "#835b0a",
+                                                            border: "1px solid var(--border)",
+                                                            background: "var(--surface)",
+                                                            color: "var(--text-2)",
                                                             fontWeight: "700",
                                                             fontSize: "12px",
                                                             cursor: "pointer"
@@ -1598,8 +1749,8 @@ function ProviderDashboard() {
                                                             padding: "8px 18px",
                                                             borderRadius: "10px",
                                                             border: "none",
-                                                            background: "linear-gradient(135deg, #e4a62b, #c98e1b)",
-                                                            color: "#ffffff",
+                                                            background: "var(--primary)",
+                                                            color: "var(--on-primary)",
                                                             fontWeight: "700",
                                                             fontSize: "13px",
                                                             cursor: "pointer"
@@ -1615,39 +1766,39 @@ function ProviderDashboard() {
                                                 <div style={{
                                                     marginTop: "16px",
                                                     padding: "16px",
-                                                    background: "#fffdf9",
+                                                    background: "var(--surface)",
                                                     borderRadius: "12px",
-                                                    border: "1px solid #ebd08d"
+                                                    border: "1px solid var(--border)"
                                                 }}>
-                                                    <h4 style={{ margin: "0 0 12px 0", color: "#382d12" }}>
+                                                    <h4 style={{ margin: "0 0 12px 0", color: "var(--text)" }}>
                                                         Send Proposal & Price Quote
                                                     </h4>
                                                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "12px" }}>
                                                         <div>
-                                                            <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "4px" }}>
+                                                            <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
                                                                 Your Quoted Price (₹) *
                                                             </label>
                                                             <input
                                                                 type="number"
                                                                 value={quoteAmount}
                                                                 onChange={(e) => setQuoteAmount(e.target.value)}
-                                                                style={{ width: "100%", padding: "8px 12px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "14px" }}
+                                                                style={{ width: "100%", padding: "8px 12px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "14px" }}
                                                             />
                                                         </div>
                                                         <div>
-                                                            <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "4px" }}>
+                                                            <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
                                                                 Estimated Days to Complete
                                                             </label>
                                                             <input
                                                                 type="number"
                                                                 value={quoteDays}
                                                                 onChange={(e) => setQuoteDays(e.target.value)}
-                                                                style={{ width: "100%", padding: "8px 12px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "14px" }}
+                                                                style={{ width: "100%", padding: "8px 12px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "14px" }}
                                                             />
                                                         </div>
                                                     </div>
                                                     <div style={{ marginBottom: "12px" }}>
-                                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "4px" }}>
+                                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
                                                             Message / Scope Details to Client
                                                         </label>
                                                         <textarea
@@ -1655,7 +1806,7 @@ function ProviderDashboard() {
                                                             placeholder="e.g. I have 8 years experience in bridal tailoring. I can complete this with custom gold piping in 3 days..."
                                                             value={quoteMessage}
                                                             onChange={(e) => setQuoteMessage(e.target.value)}
-                                                            style={{ width: "100%", padding: "8px 12px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "13px" }}
+                                                            style={{ width: "100%", padding: "8px 12px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px" }}
                                                         />
                                                     </div>
                                                     <button
@@ -1665,8 +1816,8 @@ function ProviderDashboard() {
                                                             padding: "9px 20px",
                                                             borderRadius: "8px",
                                                             border: "none",
-                                                            background: "linear-gradient(135deg, #e4a62b, #c98e1b)",
-                                                            color: "#ffffff",
+                                                            background: "var(--primary)",
+                                                            color: "var(--on-primary)",
                                                             fontWeight: "700",
                                                             fontSize: "13px",
                                                             cursor: quoteSubmitting ? "not-allowed" : "pointer"
@@ -1692,16 +1843,18 @@ function ProviderDashboard() {
                                 <div>
                                     <span className="section-label">SERVICE COVERAGE TERRITORIES</span>
                                     <h2>Manage Service Coverage Areas</h2>
-                                    <p style={{ margin: "4px 0 0", fontSize: "13px", color: "#64748b" }}>
-                                        Define the exact cities and regions where you travel and offer services. Customers outside your coverage areas will not be able to book you.
+                                    <p style={{ margin: "4px 0 0", fontSize: "13px", color: "var(--text-2)" }}>
+                                        Define the exact cities and regions where you offer services. Customers outside these areas can only book you if you accept inter-city jobs below.
                                     </p>
                                 </div>
                             </div>
 
+                            <TravelPreferencesCard token={token} />
+
                             {/* BASE OPERATING CITY CARD */}
                             <div style={{
-                                background: "#fffdf8",
-                                border: "1px solid #ebd08d",
+                                background: "var(--surface)",
+                                border: "1px solid var(--border)",
                                 borderRadius: "16px",
                                 padding: "20px",
                                 marginBottom: "20px"
@@ -1712,26 +1865,26 @@ function ProviderDashboard() {
                                             width: "44px",
                                             height: "44px",
                                             borderRadius: "12px",
-                                            background: "#fff6de",
-                                            border: "1px solid #ebd08d",
+                                            background: "var(--surface-2)",
+                                            border: "1px solid var(--border)",
                                             display: "flex",
                                             alignItems: "center",
                                             justifyContent: "center",
                                             fontSize: "20px"
                                         }}>
-                                            🏠
+                                            <Icon name="House" />
                                         </div>
                                         <div>
-                                            <div style={{ fontSize: "11px", fontWeight: "800", color: "#8a7536", textTransform: "uppercase" }}>
+                                            <div style={{ fontSize: "11px", fontWeight: "700", color: "var(--text-3)", textTransform: "uppercase" }}>
                                                 Primary Operating Base (Home City)
                                             </div>
-                                            <div style={{ fontSize: "16px", fontWeight: "800", color: "#1e293b" }}>
+                                            <div style={{ fontSize: "16px", fontWeight: "700", color: "var(--info)" }}>
                                                 {user?.city ? `${user.city}${user?.state ? `, ${user.state}` : ''}${user?.pincode ? ` - ${user.pincode}` : ''}` : "Base City Not Configured Yet"}
                                             </div>
-                                            <div style={{ fontSize: "12px", color: "#64748b", marginTop: "2px" }}>
+                                            <div style={{ fontSize: "12px", color: "var(--text-2)", marginTop: "2px" }}>
                                                 {user?.city
                                                     ? "✓ Automatically active. You are always discoverable by customers in your base city."
-                                                    : "⚠️ Please set your city in your profile to enable discovery in your home town."}
+                                                    : <><Icon name="TriangleAlert" /> Please set your city in your profile to enable discovery in your home town.</>}
                                             </div>
                                         </div>
                                     </div>
@@ -1739,10 +1892,10 @@ function ProviderDashboard() {
                                         onClick={() => setShowProfileModal(true)}
                                         style={{
                                             padding: "8px 16px",
-                                            background: "#ffffff",
-                                            border: "1px solid #ebd08d",
+                                            background: "var(--surface)",
+                                            border: "1px solid var(--border)",
                                             borderRadius: "8px",
-                                            color: "#835b0a",
+                                            color: "var(--text-2)",
                                             fontSize: "12px",
                                             fontWeight: "700",
                                             cursor: "pointer"
@@ -1755,27 +1908,27 @@ function ProviderDashboard() {
 
                             {/* ADD NEW SERVICE AREA FORM */}
                             <div style={{
-                                background: "#ffffff",
-                                border: "1px solid #e2e8f0",
+                                background: "var(--surface)",
+                                border: "1px solid var(--info-border)",
                                 borderRadius: "16px",
                                 padding: "20px",
                                 marginBottom: "24px",
-                                boxShadow: "0 4px 12px rgba(0,0,0,0.03)"
+                                boxShadow: "0 4px 12px rgba(0, 0, 0, 0.03)"
                             }}>
-                                <div style={{ fontSize: "14px", fontWeight: "800", color: "#1e293b", marginBottom: "4px" }}>
+                                <div style={{ fontSize: "14px", fontWeight: "700", color: "var(--info)", marginBottom: "4px" }}>
                                     + Add Additional Service City or Territory
                                 </div>
-                                <p style={{ fontSize: "12px", color: "#64748b", margin: "0 0 14px 0" }}>
+                                <p style={{ fontSize: "12px", color: "var(--text-2)", margin: "0 0 14px 0" }}>
                                     Live in Kottayam but also serve Changanassery or Kumarakom? Add them below so local clients find you!
                                 </p>
 
                                 {areaActionError && (
-                                    <div style={{ padding: "10px 14px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "8px", color: "#b91c1c", fontSize: "13px", marginBottom: "12px" }}>
+                                    <div style={{ padding: "10px 14px", background: "var(--danger-bg)", border: "1px solid var(--danger-border)", borderRadius: "8px", color: "var(--danger)", fontSize: "13px", marginBottom: "12px" }}>
                                         {areaActionError}
                                     </div>
                                 )}
                                 {areaActionSuccess && (
-                                    <div style={{ padding: "10px 14px", background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: "8px", color: "#15803d", fontSize: "13px", marginBottom: "12px", fontWeight: "700" }}>
+                                    <div style={{ padding: "10px 14px", background: "var(--success-bg)", border: "1px solid var(--success-border)", borderRadius: "8px", color: "var(--success)", fontSize: "13px", marginBottom: "12px", fontWeight: "700" }}>
                                         {areaActionSuccess}
                                     </div>
                                 )}
@@ -1783,7 +1936,7 @@ function ProviderDashboard() {
                                 <form onSubmit={handleAddServiceArea}>
                                     <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr 1fr 1.5fr auto", gap: "10px", alignItems: "flex-end" }}>
                                         <div>
-                                            <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>
+                                            <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "var(--text-2)", marginBottom: "4px" }}>
                                                 City / Town *
                                             </label>
                                             <input
@@ -1792,11 +1945,11 @@ function ProviderDashboard() {
                                                 placeholder="e.g. Changanassery"
                                                 value={newAreaCity}
                                                 onChange={(e) => setNewAreaCity(e.target.value)}
-                                                style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13px" }}
+                                                style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid var(--info-border)", fontSize: "13px" }}
                                             />
                                         </div>
                                         <div>
-                                            <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>
+                                            <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "var(--text-2)", marginBottom: "4px" }}>
                                                 State
                                             </label>
                                             <input
@@ -1804,11 +1957,11 @@ function ProviderDashboard() {
                                                 placeholder="e.g. Kerala"
                                                 value={newAreaState}
                                                 onChange={(e) => setNewAreaState(e.target.value)}
-                                                style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13px" }}
+                                                style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid var(--info-border)", fontSize: "13px" }}
                                             />
                                         </div>
                                         <div>
-                                            <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>
+                                            <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "var(--text-2)", marginBottom: "4px" }}>
                                                 PIN Code
                                             </label>
                                             <input
@@ -1816,11 +1969,11 @@ function ProviderDashboard() {
                                                 placeholder="e.g. 686101"
                                                 value={newAreaPincode}
                                                 onChange={(e) => setNewAreaPincode(e.target.value)}
-                                                style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13px" }}
+                                                style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid var(--info-border)", fontSize: "13px" }}
                                             />
                                         </div>
                                         <div>
-                                            <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>
+                                            <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "var(--text-2)", marginBottom: "4px" }}>
                                                 Sub-Area / Locality
                                             </label>
                                             <input
@@ -1828,7 +1981,7 @@ function ProviderDashboard() {
                                                 placeholder="e.g. North Zone / Bypass"
                                                 value={newAreaLocality}
                                                 onChange={(e) => setNewAreaLocality(e.target.value)}
-                                                style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13px" }}
+                                                style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid var(--info-border)", fontSize: "13px" }}
                                             />
                                         </div>
                                         <div>
@@ -1839,8 +1992,8 @@ function ProviderDashboard() {
                                                     padding: "10px 20px",
                                                     borderRadius: "8px",
                                                     border: "none",
-                                                    background: "linear-gradient(135deg, #e4a62b, #c98e1b)",
-                                                    color: "#ffffff",
+                                                    background: "var(--primary)",
+                                                    color: "var(--on-primary)",
                                                     fontWeight: "700",
                                                     fontSize: "13px",
                                                     cursor: areaActionLoading ? "not-allowed" : "pointer"
@@ -1855,24 +2008,24 @@ function ProviderDashboard() {
 
                             {/* ACTIVE COVERAGE LIST */}
                             <div>
-                                <div style={{ fontSize: "14px", fontWeight: "800", color: "#1e293b", marginBottom: "12px" }}>
+                                <div style={{ fontSize: "14px", fontWeight: "700", color: "var(--info)", marginBottom: "12px" }}>
                                     Active Extended Service Coverage ({serviceAreas.length})
                                 </div>
 
                                 {serviceAreasLoading ? (
-                                    <div style={{ textAlign: "center", padding: "24px", color: "#8a7536" }}>
+                                    <div style={{ textAlign: "center", padding: "24px", color: "var(--text-3)" }}>
                                         Loading your service areas...
                                     </div>
                                 ) : serviceAreas.length === 0 ? (
                                     <div style={{
                                         textAlign: "center",
                                         padding: "36px 20px",
-                                        background: "#f8fafc",
+                                        background: "var(--info-bg)",
                                         borderRadius: "14px",
-                                        border: "1px dashed #cbd5e1",
-                                        color: "#64748b"
+                                        border: "1px dashed var(--info-border)",
+                                        color: "var(--text-2)"
                                     }}>
-                                        <span style={{ fontSize: "28px" }}>📍</span>
+                                        <span style={{ fontSize: "28px" }}><Icon name="MapPin" /></span>
                                         <p style={{ margin: "8px 0 0", fontSize: "14px", fontWeight: "600" }}>
                                             No additional service areas configured.
                                         </p>
@@ -1886,40 +2039,40 @@ function ProviderDashboard() {
                                             <div
                                                 key={area.id}
                                                 style={{
-                                                    background: "#ffffff",
-                                                    border: "1px solid #ebd08d",
+                                                    background: "var(--surface)",
+                                                    border: "1px solid var(--border)",
                                                     borderRadius: "12px",
                                                     padding: "16px",
                                                     display: "flex",
                                                     justifyContent: "space-between",
                                                     alignItems: "flex-start",
-                                                    boxShadow: "0 2px 8px rgba(0,0,0,0.02)"
+                                                    boxShadow: "0 2px 8px rgba(0, 0, 0, 0.02)"
                                                 }}
                                             >
                                                 <div>
                                                     <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                                                        <span style={{ fontSize: "16px" }}>📍</span>
-                                                        <strong style={{ fontSize: "15px", color: "#1e293b" }}>{area.city}</strong>
+                                                        <span style={{ fontSize: "16px" }}><Icon name="MapPin" /></span>
+                                                        <strong style={{ fontSize: "15px", color: "var(--info)" }}>{area.city}</strong>
                                                     </div>
-                                                    <div style={{ fontSize: "12px", color: "#64748b", marginTop: "4px" }}>
+                                                    <div style={{ fontSize: "12px", color: "var(--text-2)", marginTop: "4px" }}>
                                                         {area.state && <span>{area.state} </span>}
                                                         {area.pincode && <span>· PIN: {area.pincode}</span>}
                                                     </div>
                                                     {area.area && (
-                                                        <div style={{ fontSize: "11px", color: "#8a7536", marginTop: "2px", fontWeight: "600" }}>
+                                                        <div style={{ fontSize: "11px", color: "var(--text-3)", marginTop: "2px", fontWeight: "600" }}>
                                                             Territory: {area.area}
                                                         </div>
                                                     )}
-                                                    <div style={{ fontSize: "10px", color: "#16a34a", fontWeight: "700", marginTop: "6px" }}>
+                                                    <div style={{ fontSize: "10px", color: "var(--success)", fontWeight: "700", marginTop: "6px" }}>
                                                         ● Active for Discovery & Bookings
                                                     </div>
                                                 </div>
                                                 <button
                                                     onClick={() => handleRemoveServiceArea(area.id)}
                                                     style={{
-                                                        background: "#fff1f2",
-                                                        border: "1px solid #fecdd3",
-                                                        color: "#e11d48",
+                                                        background: "var(--danger-bg)",
+                                                        border: "1px solid var(--danger-border)",
+                                                        color: "var(--danger)",
                                                         padding: "4px 10px",
                                                         borderRadius: "6px",
                                                         fontSize: "11px",
@@ -1943,6 +2096,16 @@ function ProviderDashboard() {
             {/* ================================
                 ADD SERVICE MODAL (MEMBER 2)
             ================================ */}
+            {chatBooking && (
+                <BookingChatModal
+                    booking={chatBooking}
+                    otherPartyName={chatBooking.customer?.full_name || "Customer"}
+                    token={token}
+                    onClose={() => setChatBooking(null)}
+                    onMessagesRead={markChatRead}
+                />
+            )}
+
             {showAddServiceModal && (
                 <div style={{
                     position: "fixed",
@@ -1950,8 +2113,8 @@ function ProviderDashboard() {
                     left: 0,
                     width: "100vw",
                     height: "100vh",
-                    background: "rgba(35, 27, 8, 0.45)",
-                    backdropFilter: "blur(4px)",
+                    background: "rgba(0, 0, 0, 0.55)",
+                    backdropFilter: "blur(6px)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
@@ -1959,15 +2122,15 @@ function ProviderDashboard() {
                     padding: "20px"
                 }}>
                     <div style={{
-                        background: "#ffffff",
-                        borderRadius: "20px",
+                        background: "var(--surface)",
+                        borderRadius: "16px",
                         padding: "28px",
                         maxWidth: "520px",
                         width: "100%",
                         maxHeight: "90vh",
                         overflowY: "auto",
                         boxShadow: "0 20px 40px rgba(0, 0, 0, 0.2)",
-                        border: "1px solid #f1e0a8",
+                        border: "1px solid var(--border)",
                         position: "relative"
                     }}>
                         <button
@@ -1981,26 +2144,26 @@ function ProviderDashboard() {
                                 border: "none",
                                 fontSize: "18px",
                                 cursor: "pointer",
-                                color: "#8a7536"
+                                color: "var(--text-3)"
                             }}
                         >
                             ✕
                         </button>
 
-                        <span style={{ fontSize: "11px", fontWeight: "800", color: "#c98e1b", textTransform: "uppercase" }}>
+                        <span style={{ fontSize: "11px", fontWeight: "700", color: "var(--accent-text)", textTransform: "uppercase" }}>
                             CREATE SERVICE LISTING
                         </span>
-                        <h2 style={{ margin: "4px 0 16px 0", color: "#24202b" }}>
+                        <h2 style={{ margin: "4px 0 16px 0", color: "var(--text)" }}>
                             Add New Service
                         </h2>
 
                         {serviceActionError && (
                             <div style={{
                                 padding: "10px 14px",
-                                background: "#ffebeb",
-                                border: "1px solid #ffb3b3",
+                                background: "var(--danger-bg)",
+                                border: "1px solid var(--danger-border)",
                                 borderRadius: "8px",
-                                color: "#c41c1c",
+                                color: "var(--danger)",
                                 fontSize: "13px",
                                 marginBottom: "16px"
                             }}>
@@ -2011,10 +2174,10 @@ function ProviderDashboard() {
                         {serviceActionSuccess && (
                             <div style={{
                                 padding: "10px 14px",
-                                background: "#e1faea",
-                                border: "1px solid #a3e9be",
+                                background: "var(--success-bg)",
+                                border: "1px solid var(--success-border)",
                                 borderRadius: "8px",
-                                color: "#107c39",
+                                color: "var(--success)",
                                 fontSize: "13px",
                                 marginBottom: "16px",
                                 fontWeight: "700"
@@ -2025,7 +2188,7 @@ function ProviderDashboard() {
 
                         <form onSubmit={handleAddService}>
                             <div style={{ marginBottom: "14px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                     Service Name / Title *
                                 </label>
                                 <input
@@ -2034,19 +2197,19 @@ function ProviderDashboard() {
                                     placeholder="e.g. Master Chef Home Cooking"
                                     value={newServiceName}
                                     onChange={(e) => setNewServiceName(e.target.value)}
-                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid #ebd08d", fontSize: "14px" }}
+                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid var(--border)", fontSize: "14px" }}
                                 />
                             </div>
 
                             <div style={{ marginBottom: "14px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                     Category *
                                 </label>
                                 <select
                                     required
                                     value={newServiceCategory}
                                     onChange={(e) => setNewServiceCategory(e.target.value)}
-                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid #ebd08d", fontSize: "14px" }}
+                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid var(--border)", fontSize: "14px" }}
                                 >
                                     {categories.map((cat) => (
                                         <option key={cat.category_id} value={cat.category_id}>
@@ -2058,7 +2221,7 @@ function ProviderDashboard() {
 
                             <div style={{ display: "flex", gap: "12px", marginBottom: "14px" }}>
                                 <div style={{ flex: 1 }}>
-                                    <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                    <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                         Price (₹) *
                                     </label>
                                     <input
@@ -2068,11 +2231,11 @@ function ProviderDashboard() {
                                         placeholder="500"
                                         value={newServicePrice}
                                         onChange={(e) => setNewServicePrice(e.target.value)}
-                                        style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid #ebd08d", fontSize: "14px" }}
+                                        style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid var(--border)", fontSize: "14px" }}
                                     />
                                 </div>
                                 <div style={{ flex: 1 }}>
-                                    <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                    <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                         Duration (Mins)
                                     </label>
                                     <input
@@ -2080,13 +2243,13 @@ function ProviderDashboard() {
                                         min="15"
                                         value={newServiceDuration}
                                         onChange={(e) => setNewServiceDuration(e.target.value)}
-                                        style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid #ebd08d", fontSize: "14px" }}
+                                        style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid var(--border)", fontSize: "14px" }}
                                     />
                                 </div>
                             </div>
 
                             <div style={{ marginBottom: "14px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                     Service Location / Area
                                 </label>
                                 <input
@@ -2094,12 +2257,12 @@ function ProviderDashboard() {
                                     placeholder="e.g. Indiranagar & Koramangala"
                                     value={newServiceLocation}
                                     onChange={(e) => setNewServiceLocation(e.target.value)}
-                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid #ebd08d", fontSize: "14px" }}
+                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid var(--border)", fontSize: "14px" }}
                                 />
                             </div>
 
                             <div style={{ marginBottom: "14px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                     Service Image (Upload Real Work Photo)
                                 </label>
                                 <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
@@ -2123,14 +2286,14 @@ function ProviderDashboard() {
                                         }}
                                         style={{ fontSize: "13px", flex: 1 }}
                                     />
-                                    {serviceImageUploading && <span style={{ fontSize: "12px", color: "#c98e1b" }}>Uploading...</span>}
+                                    {serviceImageUploading && <span style={{ fontSize: "12px", color: "var(--accent-text)" }}>Uploading...</span>}
                                 </div>
                                 {newServiceImage && (
                                     <div style={{ marginTop: "10px", display: "flex", alignItems: "center", gap: "10px" }}>
                                         <img
                                             src={newServiceImage}
                                             alt="Selected preview"
-                                            style={{ width: "80px", height: "55px", objectFit: "cover", borderRadius: "8px", border: "1px solid #ebd08d" }}
+                                            style={{ width: "80px", height: "55px", objectFit: "cover", borderRadius: "8px", border: "1px solid var(--border)" }}
                                         />
                                         <button
                                             type="button"
@@ -2141,9 +2304,9 @@ function ProviderDashboard() {
                                             style={{
                                                 padding: "4px 8px",
                                                 borderRadius: "6px",
-                                                border: "1px solid #fecaca",
-                                                background: "#fef2f2",
-                                                color: "#b91c1c",
+                                                border: "1px solid var(--danger-border)",
+                                                background: "var(--danger-bg)",
+                                                color: "var(--danger)",
                                                 fontSize: "11px",
                                                 cursor: "pointer"
                                             }}
@@ -2155,7 +2318,7 @@ function ProviderDashboard() {
                             </div>
 
                             <div style={{ marginBottom: "20px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                     Description & Service Highlights *
                                 </label>
                                 <textarea
@@ -2164,7 +2327,7 @@ function ProviderDashboard() {
                                     placeholder="Describe your service scope, materials used, hygiene protocols..."
                                     value={newServiceDescription}
                                     onChange={(e) => setNewServiceDescription(e.target.value)}
-                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid #ebd08d", fontSize: "14px", resize: "vertical" }}
+                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid var(--border)", fontSize: "14px", resize: "vertical" }}
                                 />
                             </div>
 
@@ -2172,14 +2335,14 @@ function ProviderDashboard() {
                                 <button
                                     type="button"
                                     onClick={() => setShowAddServiceModal(false)}
-                                    style={{ flex: 1, padding: "12px", borderRadius: "10px", border: "1px solid #ebd08d", background: "#fff", color: "#835b0a", fontWeight: "700", cursor: "pointer" }}
+                                    style={{ flex: 1, padding: "12px", borderRadius: "10px", border: "1px solid var(--border)", background: "var(--surface)", color: "var(--text-2)", fontWeight: "700", cursor: "pointer" }}
                                 >
                                     Cancel
                                 </button>
                                 <button
                                     type="submit"
                                     disabled={serviceActionLoading}
-                                    style={{ flex: 2, padding: "12px", borderRadius: "10px", border: "none", background: "linear-gradient(135deg, #e4a62b, #c98e1b)", color: "#fff", fontWeight: "700", cursor: serviceActionLoading ? "not-allowed" : "pointer" }}
+                                    style={{ flex: 2, padding: "12px", borderRadius: "10px", border: "none", background: "var(--primary)", color: "var(--on-primary)", fontWeight: "700", cursor: serviceActionLoading ? "not-allowed" : "pointer" }}
                                 >
                                     {serviceActionLoading ? "Publishing..." : "Publish Service"}
                                 </button>
@@ -2199,8 +2362,8 @@ function ProviderDashboard() {
                     left: 0,
                     width: "100vw",
                     height: "100vh",
-                    background: "rgba(35, 27, 8, 0.45)",
-                    backdropFilter: "blur(4px)",
+                    background: "rgba(0, 0, 0, 0.55)",
+                    backdropFilter: "blur(6px)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
@@ -2208,15 +2371,15 @@ function ProviderDashboard() {
                     padding: "20px"
                 }}>
                     <div style={{
-                        background: "#ffffff",
-                        borderRadius: "20px",
+                        background: "var(--surface)",
+                        borderRadius: "16px",
                         padding: "28px",
                         maxWidth: "520px",
                         width: "100%",
                         maxHeight: "90vh",
                         overflowY: "auto",
                         boxShadow: "0 20px 40px rgba(0, 0, 0, 0.2)",
-                        border: "1px solid #f1e0a8",
+                        border: "1px solid var(--border)",
                         position: "relative"
                     }}>
                         <button
@@ -2230,26 +2393,26 @@ function ProviderDashboard() {
                                 border: "none",
                                 fontSize: "18px",
                                 cursor: "pointer",
-                                color: "#8a7536"
+                                color: "var(--text-3)"
                             }}
                         >
                             ✕
                         </button>
 
-                        <span style={{ fontSize: "11px", fontWeight: "800", color: "#c98e1b", textTransform: "uppercase" }}>
+                        <span style={{ fontSize: "11px", fontWeight: "700", color: "var(--accent-text)", textTransform: "uppercase" }}>
                             MODIFY SERVICE LISTING
                         </span>
-                        <h2 style={{ margin: "4px 0 16px 0", color: "#24202b" }}>
+                        <h2 style={{ margin: "4px 0 16px 0", color: "var(--text)" }}>
                             Edit Service
                         </h2>
 
                         {serviceActionError && (
                             <div style={{
                                 padding: "10px 14px",
-                                background: "#ffebeb",
-                                border: "1px solid #ffb3b3",
+                                background: "var(--danger-bg)",
+                                border: "1px solid var(--danger-border)",
                                 borderRadius: "8px",
-                                color: "#c41c1c",
+                                color: "var(--danger)",
                                 fontSize: "13px",
                                 marginBottom: "16px"
                             }}>
@@ -2260,10 +2423,10 @@ function ProviderDashboard() {
                         {serviceActionSuccess && (
                             <div style={{
                                 padding: "10px 14px",
-                                background: "#e1faea",
-                                border: "1px solid #a3e9be",
+                                background: "var(--success-bg)",
+                                border: "1px solid var(--success-border)",
                                 borderRadius: "8px",
-                                color: "#107c39",
+                                color: "var(--success)",
                                 fontSize: "13px",
                                 marginBottom: "16px",
                                 fontWeight: "700"
@@ -2274,7 +2437,7 @@ function ProviderDashboard() {
 
                         <form onSubmit={handleUpdateService}>
                             <div style={{ marginBottom: "14px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                     Service Title
                                 </label>
                                 <input
@@ -2282,13 +2445,13 @@ function ProviderDashboard() {
                                     required
                                     value={editingService.service_name}
                                     onChange={(e) => setEditingService({ ...editingService, service_name: e.target.value })}
-                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid #ebd08d", fontSize: "14px" }}
+                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid var(--border)", fontSize: "14px" }}
                                 />
                             </div>
 
                             <div style={{ display: "flex", gap: "12px", marginBottom: "14px" }}>
                                 <div style={{ flex: 1 }}>
-                                    <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                    <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                         Price (₹)
                                     </label>
                                     <input
@@ -2297,17 +2460,17 @@ function ProviderDashboard() {
                                         min="0"
                                         value={editingService.price}
                                         onChange={(e) => setEditingService({ ...editingService, price: e.target.value })}
-                                        style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid #ebd08d", fontSize: "14px" }}
+                                        style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid var(--border)", fontSize: "14px" }}
                                     />
                                 </div>
                                 <div style={{ flex: 1 }}>
-                                    <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                    <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                         Availability
                                     </label>
                                     <select
                                         value={editingService.availability ? "true" : "false"}
                                         onChange={(e) => setEditingService({ ...editingService, availability: e.target.value === "true" })}
-                                        style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid #ebd08d", fontSize: "14px" }}
+                                        style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid var(--border)", fontSize: "14px" }}
                                     >
                                         <option value="true">Active (Accepting Bookings)</option>
                                         <option value="false">Paused (Unavailable)</option>
@@ -2316,19 +2479,19 @@ function ProviderDashboard() {
                             </div>
 
                             <div style={{ marginBottom: "14px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                     Location
                                 </label>
                                 <input
                                     type="text"
                                     value={editingService.location || ""}
                                     onChange={(e) => setEditingService({ ...editingService, location: e.target.value })}
-                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid #ebd08d", fontSize: "14px" }}
+                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid var(--border)", fontSize: "14px" }}
                                 />
                             </div>
 
                             <div style={{ marginBottom: "14px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                     Service Image (Upload Real Work Photo)
                                 </label>
                                 <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
@@ -2351,14 +2514,14 @@ function ProviderDashboard() {
                                         }}
                                         style={{ fontSize: "13px", flex: 1 }}
                                     />
-                                    {serviceImageUploading && <span style={{ fontSize: "12px", color: "#c98e1b" }}>Uploading...</span>}
+                                    {serviceImageUploading && <span style={{ fontSize: "12px", color: "var(--accent-text)" }}>Uploading...</span>}
                                 </div>
                                 {editingService.image_url && (
                                     <div style={{ marginTop: "10px", display: "flex", alignItems: "center", gap: "10px" }}>
                                         <img
                                             src={editingService.image_url}
                                             alt="Current service preview"
-                                            style={{ width: "80px", height: "55px", objectFit: "cover", borderRadius: "8px", border: "1px solid #ebd08d" }}
+                                            style={{ width: "80px", height: "55px", objectFit: "cover", borderRadius: "8px", border: "1px solid var(--border)" }}
                                         />
                                         <button
                                             type="button"
@@ -2366,9 +2529,9 @@ function ProviderDashboard() {
                                             style={{
                                                 padding: "4px 8px",
                                                 borderRadius: "6px",
-                                                border: "1px solid #fecaca",
-                                                background: "#fef2f2",
-                                                color: "#b91c1c",
+                                                border: "1px solid var(--danger-border)",
+                                                background: "var(--danger-bg)",
+                                                color: "var(--danger)",
                                                 fontSize: "11px",
                                                 cursor: "pointer"
                                             }}
@@ -2380,14 +2543,14 @@ function ProviderDashboard() {
                             </div>
 
                             <div style={{ marginBottom: "20px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                     Description
                                 </label>
                                 <textarea
                                     rows="3"
                                     value={editingService.description || ""}
                                     onChange={(e) => setEditingService({ ...editingService, description: e.target.value })}
-                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid #ebd08d", fontSize: "14px", resize: "vertical" }}
+                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid var(--border)", fontSize: "14px", resize: "vertical" }}
                                 />
                             </div>
 
@@ -2395,14 +2558,14 @@ function ProviderDashboard() {
                                 <button
                                     type="button"
                                     onClick={() => setEditingService(null)}
-                                    style={{ flex: 1, padding: "12px", borderRadius: "10px", border: "1px solid #ebd08d", background: "#fff", color: "#835b0a", fontWeight: "700", cursor: "pointer" }}
+                                    style={{ flex: 1, padding: "12px", borderRadius: "10px", border: "1px solid var(--border)", background: "var(--surface)", color: "var(--text-2)", fontWeight: "700", cursor: "pointer" }}
                                 >
                                     Cancel
                                 </button>
                                 <button
                                     type="submit"
                                     disabled={serviceActionLoading}
-                                    style={{ flex: 2, padding: "12px", borderRadius: "10px", border: "none", background: "linear-gradient(135deg, #e4a62b, #c98e1b)", color: "#fff", fontWeight: "700", cursor: serviceActionLoading ? "not-allowed" : "pointer" }}
+                                    style={{ flex: 2, padding: "12px", borderRadius: "10px", border: "none", background: "var(--primary)", color: "var(--on-primary)", fontWeight: "700", cursor: serviceActionLoading ? "not-allowed" : "pointer" }}
                                 >
                                     {serviceActionLoading ? "Saving Changes..." : "Save Changes"}
                                 </button>
@@ -2422,8 +2585,8 @@ function ProviderDashboard() {
                     left: 0,
                     width: "100vw",
                     height: "100vh",
-                    background: "rgba(35, 27, 8, 0.45)",
-                    backdropFilter: "blur(4px)",
+                    background: "rgba(0, 0, 0, 0.55)",
+                    backdropFilter: "blur(6px)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
@@ -2431,13 +2594,13 @@ function ProviderDashboard() {
                     padding: "20px"
                 }}>
                     <div style={{
-                        background: "#ffffff",
-                        borderRadius: "20px",
+                        background: "var(--surface)",
+                        borderRadius: "16px",
                         padding: "28px",
                         maxWidth: "480px",
                         width: "100%",
                         boxShadow: "0 20px 40px rgba(0, 0, 0, 0.2)",
-                        border: "1px solid #f1e0a8",
+                        border: "1px solid var(--border)",
                         position: "relative"
                     }}>
                         <button
@@ -2451,51 +2614,51 @@ function ProviderDashboard() {
                                 border: "none",
                                 fontSize: "18px",
                                 cursor: "pointer",
-                                color: "#8a7536"
+                                color: "var(--text-3)"
                             }}
                         >
                             ✕
                         </button>
 
-                        <span style={{ fontSize: "11px", fontWeight: "800", color: "#c98e1b", textTransform: "uppercase" }}>
+                        <span style={{ fontSize: "11px", fontWeight: "700", color: "var(--accent-text)", textTransform: "uppercase" }}>
                             ORDER SPECIFICATION & CUSTOMER INFO
                         </span>
-                        <h2 style={{ margin: "4px 0 16px 0", color: "#24202b" }}>
+                        <h2 style={{ margin: "4px 0 16px 0", color: "var(--text)" }}>
                             {selectedBookingDetails.services?.service_name}
                         </h2>
 
                         <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "14px" }}>
                             <div>
-                                <span style={{ color: "#7a6b47" }}>Customer Name:</span>
-                                <div style={{ fontWeight: "700", color: "#24202b" }}>
+                                <span style={{ color: "var(--text-3)" }}>Customer Name:</span>
+                                <div style={{ fontWeight: "700", color: "var(--text)" }}>
                                     {selectedBookingDetails.customer?.full_name || "Valued Client"}
                                 </div>
                             </div>
 
                             <div>
-                                <span style={{ color: "#7a6b47" }}>Customer Contact:</span>
-                                <div style={{ color: "#382d12" }}>
-                                    📞 {selectedBookingDetails.customer?.phone || "Phone provided on dispatch"} · ✉️ {selectedBookingDetails.customer?.email || "Email on file"}
+                                <span style={{ color: "var(--text-3)" }}>Customer Contact:</span>
+                                <div style={{ color: "var(--text)" }}>
+                                    <Icon name="Phone" /> {selectedBookingDetails.customer?.phone || "Phone provided on dispatch"} · <Icon name="Mail" /> {selectedBookingDetails.customer?.email || "Email on file"}
                                 </div>
                             </div>
 
                             <div>
-                                <span style={{ color: "#7a6b47" }}>Service Delivery Address:</span>
-                                <div style={{ color: "#382d12", fontWeight: "600" }}>
-                                    📍 {selectedBookingDetails.address}
+                                <span style={{ color: "var(--text-3)" }}>Service Delivery Address:</span>
+                                <div style={{ color: "var(--text)", fontWeight: "600" }}>
+                                    <Icon name="MapPin" /> {selectedBookingDetails.address}
                                 </div>
                             </div>
 
                             <div>
-                                <span style={{ color: "#7a6b47" }}>Scheduled Slot:</span>
-                                <div style={{ fontWeight: "700", color: "#24202b" }}>
-                                    📅 {selectedBookingDetails.booking_date} at {selectedBookingDetails.booking_time}
+                                <span style={{ color: "var(--text-3)" }}>Scheduled Slot:</span>
+                                <div style={{ fontWeight: "700", color: "var(--text)" }}>
+                                    <Icon name="Calendar" /> {selectedBookingDetails.booking_date} at {selectedBookingDetails.booking_time}
                                 </div>
                             </div>
 
-                            <div style={{ borderTop: "1px solid #ebd08d", paddingTop: "12px", display: "flex", justifyContent: "space-between" }}>
-                                <span style={{ fontWeight: "700", color: "#24202b" }}>Amount Due:</span>
-                                <strong style={{ fontSize: "18px", color: "#c98e1b" }}>
+                            <div style={{ borderTop: "1px solid var(--border)", paddingTop: "12px", display: "flex", justifyContent: "space-between" }}>
+                                <span style={{ fontWeight: "700", color: "var(--text)" }}>Amount Due:</span>
+                                <strong style={{ fontSize: "18px", color: "var(--accent-text)" }}>
                                     ₹{selectedBookingDetails.total_amount}
                                 </strong>
                             </div>
@@ -2507,8 +2670,8 @@ function ProviderDashboard() {
                                 width: "100%",
                                 marginTop: "20px",
                                 padding: "12px",
-                                background: "#c98e1b",
-                                color: "#ffffff",
+                                background: "var(--primary)",
+                                color: "var(--on-primary)",
                                 border: "none",
                                 borderRadius: "10px",
                                 fontWeight: "700",
@@ -2531,8 +2694,8 @@ function ProviderDashboard() {
                     left: 0,
                     width: "100vw",
                     height: "100vh",
-                    background: "rgba(35, 27, 8, 0.4)",
-                    backdropFilter: "blur(4px)",
+                    background: "rgba(0, 0, 0, 0.55)",
+                    backdropFilter: "blur(6px)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
@@ -2540,13 +2703,13 @@ function ProviderDashboard() {
                     padding: "20px"
                 }}>
                     <div style={{
-                        background: "#ffffff",
-                        borderRadius: "20px",
+                        background: "var(--surface)",
+                        borderRadius: "16px",
                         padding: "30px",
                         maxWidth: "460px",
                         width: "100%",
                         boxShadow: "0 20px 40px rgba(0, 0, 0, 0.15)",
-                        border: "1px solid #f1e0a8",
+                        border: "1px solid var(--border)",
                         position: "relative"
                     }}>
                         <button
@@ -2560,17 +2723,17 @@ function ProviderDashboard() {
                                 border: "none",
                                 fontSize: "18px",
                                 cursor: "pointer",
-                                color: "#8a7536"
+                                color: "var(--text-3)"
                             }}
                         >
                             ✕
                         </button>
 
                         <div style={{ marginBottom: "20px" }}>
-                            <span style={{ fontSize: "11px", fontWeight: "800", color: "#c98e1b", textTransform: "uppercase" }}>
+                            <span style={{ fontSize: "11px", fontWeight: "700", color: "var(--accent-text)", textTransform: "uppercase" }}>
                                 Provider Profile
                             </span>
-                            <h2 style={{ margin: "4px 0 0 0", color: "#24202b" }}>
+                            <h2 style={{ margin: "4px 0 0 0", color: "var(--text)" }}>
                                 {user?.isProfileBuilt ? "Edit Provider Profile" : "Build Provider Profile"}
                             </h2>
                         </div>
@@ -2578,10 +2741,10 @@ function ProviderDashboard() {
                         {profileError && (
                             <div style={{
                                 padding: "10px 14px",
-                                background: "#ffebeb",
-                                border: "1px solid #ffb3b3",
+                                background: "var(--danger-bg)",
+                                border: "1px solid var(--danger-border)",
                                 borderRadius: "8px",
-                                color: "#c41c1c",
+                                color: "var(--danger)",
                                 fontSize: "13px",
                                 marginBottom: "16px"
                             }}>
@@ -2592,10 +2755,10 @@ function ProviderDashboard() {
                         {profileSuccess && (
                             <div style={{
                                 padding: "10px 14px",
-                                background: "#e1faea",
-                                border: "1px solid #a3e9be",
+                                background: "var(--success-bg)",
+                                border: "1px solid var(--success-border)",
                                 borderRadius: "8px",
-                                color: "#107c39",
+                                color: "var(--success)",
                                 fontSize: "13px",
                                 marginBottom: "16px",
                                 fontWeight: "700"
@@ -2606,19 +2769,19 @@ function ProviderDashboard() {
 
                         <form onSubmit={handleSaveProfile}>
                             <div style={{ marginBottom: "14px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                     Full Name / Business Name
                                 </label>
                                 <input
                                     type="text"
                                     value={profileName}
                                     onChange={(e) => setProfileName(e.target.value)}
-                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid #ebd08d", fontSize: "14px" }}
+                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid var(--border)", fontSize: "14px" }}
                                 />
                             </div>
 
                             <div style={{ marginBottom: "14px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                     Contact Phone
                                 </label>
                                 <input
@@ -2626,18 +2789,18 @@ function ProviderDashboard() {
                                     value={profilePhone}
                                     onChange={(e) => setProfilePhone(e.target.value)}
                                     placeholder="+91 98765 43210"
-                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid #ebd08d", fontSize: "14px" }}
+                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid var(--border)", fontSize: "14px" }}
                                 />
                             </div>
 
-                            <div style={{ padding: "14px", background: "#fefbf3", border: "1px solid #ebd08d", borderRadius: "12px", marginBottom: "20px" }}>
-                                <div style={{ fontSize: "12px", fontWeight: "800", color: "#835b0a", marginBottom: "10px", textTransform: "uppercase" }}>
-                                    📍 Primary Service Base Location
+                            <div style={{ padding: "14px", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "12px", marginBottom: "20px" }}>
+                                <div style={{ fontSize: "12px", fontWeight: "700", color: "var(--text-2)", marginBottom: "10px", textTransform: "uppercase" }}>
+                                    <Icon name="MapPin" /> Primary Service Base Location
                                 </div>
 
                                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "10px" }}>
                                     <div>
-                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "4px" }}>
+                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
                                             Base City *
                                         </label>
                                         <input
@@ -2646,11 +2809,11 @@ function ProviderDashboard() {
                                             placeholder="e.g. Kottayam, Bengaluru"
                                             value={profileCity}
                                             onChange={(e) => setProfileCity(e.target.value)}
-                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "13px", background: "#ffffff" }}
+                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
                                         />
                                     </div>
                                     <div>
-                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "4px" }}>
+                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
                                             State
                                         </label>
                                         <input
@@ -2658,14 +2821,14 @@ function ProviderDashboard() {
                                             placeholder="e.g. Kerala, Karnataka"
                                             value={profileState}
                                             onChange={(e) => setProfileState(e.target.value)}
-                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "13px", background: "#ffffff" }}
+                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
                                         />
                                     </div>
                                 </div>
 
                                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "10px" }}>
                                     <div>
-                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "4px" }}>
+                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
                                             PIN Code
                                         </label>
                                         <input
@@ -2673,11 +2836,11 @@ function ProviderDashboard() {
                                             placeholder="e.g. 686001"
                                             value={profilePincode}
                                             onChange={(e) => setProfilePincode(e.target.value)}
-                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "13px", background: "#ffffff" }}
+                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
                                         />
                                     </div>
                                     <div>
-                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "4px" }}>
+                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
                                             Country
                                         </label>
                                         <input
@@ -2685,13 +2848,13 @@ function ProviderDashboard() {
                                             placeholder="India"
                                             value={profileCountry}
                                             onChange={(e) => setProfileCountry(e.target.value)}
-                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "13px", background: "#ffffff" }}
+                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
                                         />
                                     </div>
                                 </div>
 
                                 <div>
-                                    <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#382d12", marginBottom: "4px" }}>
+                                    <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
                                         Workshop / Office Base Address
                                     </label>
                                     <textarea
@@ -2699,7 +2862,7 @@ function ProviderDashboard() {
                                         value={profileAddress}
                                         onChange={(e) => setProfileAddress(e.target.value)}
                                         placeholder="Enter your street/shop address..."
-                                        style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid #ebd08d", fontSize: "13px", background: "#ffffff", resize: "vertical" }}
+                                        style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)", resize: "vertical" }}
                                     />
                                 </div>
                             </div>
@@ -2708,14 +2871,14 @@ function ProviderDashboard() {
                                 <button
                                     type="button"
                                     onClick={() => setShowProfileModal(false)}
-                                    style={{ flex: 1, padding: "12px", borderRadius: "10px", border: "1px solid #ebd08d", background: "#fff", color: "#835b0a", fontWeight: "700", cursor: "pointer" }}
+                                    style={{ flex: 1, padding: "12px", borderRadius: "10px", border: "1px solid var(--border)", background: "var(--surface)", color: "var(--text-2)", fontWeight: "700", cursor: "pointer" }}
                                 >
                                     Cancel
                                 </button>
                                 <button
                                     type="submit"
                                     disabled={profileLoading}
-                                    style={{ flex: 2, padding: "12px", borderRadius: "10px", border: "none", background: "linear-gradient(135deg, #e4a62b, #c98e1b)", color: "#fff", fontWeight: "700", cursor: profileLoading ? "not-allowed" : "pointer" }}
+                                    style={{ flex: 2, padding: "12px", borderRadius: "10px", border: "none", background: "var(--primary)", color: "var(--on-primary)", fontWeight: "700", cursor: profileLoading ? "not-allowed" : "pointer" }}
                                 >
                                     {profileLoading ? "Saving..." : "Save Profile"}
                                 </button>
@@ -2735,8 +2898,8 @@ function ProviderDashboard() {
                     left: 0,
                     width: "100vw",
                     height: "100vh",
-                    background: "rgba(35, 27, 8, 0.5)",
-                    backdropFilter: "blur(4px)",
+                    background: "rgba(0, 0, 0, 0.55)",
+                    backdropFilter: "blur(6px)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
@@ -2744,13 +2907,13 @@ function ProviderDashboard() {
                     padding: "20px"
                 }}>
                     <div style={{
-                        background: "#ffffff",
-                        borderRadius: "20px",
+                        background: "var(--surface)",
+                        borderRadius: "16px",
                         padding: "28px",
                         maxWidth: "500px",
                         width: "100%",
                         boxShadow: "0 20px 40px rgba(0, 0, 0, 0.2)",
-                        border: "1px solid #f1e0a8",
+                        border: "1px solid var(--border)",
                         position: "relative"
                     }}>
                         <button
@@ -2764,22 +2927,22 @@ function ProviderDashboard() {
                                 border: "none",
                                 fontSize: "18px",
                                 cursor: "pointer",
-                                color: "#8a7536"
+                                color: "var(--text-3)"
                             }}
                         >
                             ✕
                         </button>
 
-                        <span style={{ fontSize: "11px", fontWeight: "800", color: "#c98e1b", textTransform: "uppercase" }}>
+                        <span style={{ fontSize: "11px", fontWeight: "700", color: "var(--accent-text)", textTransform: "uppercase" }}>
                             PORTFOLIO SHOWCASE
                         </span>
-                        <h2 style={{ margin: "4px 0 16px 0", color: "#24202b" }}>
+                        <h2 style={{ margin: "4px 0 16px 0", color: "var(--text)" }}>
                             Upload Work Photo
                         </h2>
 
                         <form onSubmit={handleAddPortfolioItem}>
                             <div style={{ marginBottom: "16px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                     Select Real Work Image *
                                 </label>
                                 <input
@@ -2796,14 +2959,14 @@ function ProviderDashboard() {
                                     style={{ width: "100%", fontSize: "13px" }}
                                 />
                                 {portfolioPreview && (
-                                    <div style={{ marginTop: "12px", height: "160px", borderRadius: "10px", overflow: "hidden", border: "1px solid #ebd08d" }}>
+                                    <div style={{ marginTop: "12px", height: "160px", borderRadius: "10px", overflow: "hidden", border: "1px solid var(--border)" }}>
                                         <img src={portfolioPreview} alt="Preview" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                                     </div>
                                 )}
                             </div>
 
                             <div style={{ marginBottom: "16px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#382d12", marginBottom: "6px" }}>
+                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
                                     Caption / Description of Work
                                 </label>
                                 <input
@@ -2811,7 +2974,7 @@ function ProviderDashboard() {
                                     placeholder="e.g. Bridal blouse with heavy zari thread embroidery..."
                                     value={portfolioCaption}
                                     onChange={(e) => setPortfolioCaption(e.target.value)}
-                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid #ebd08d", fontSize: "14px" }}
+                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid var(--border)", fontSize: "14px" }}
                                 />
                             </div>
 
@@ -2823,7 +2986,7 @@ function ProviderDashboard() {
                                     onChange={(e) => setPortfolioIsPrimary(e.target.checked)}
                                     style={{ width: "16px", height: "16px", cursor: "pointer" }}
                                 />
-                                <label htmlFor="portfolioPrimaryCheck" style={{ fontSize: "13px", fontWeight: "600", color: "#382d12", cursor: "pointer" }}>
+                                <label htmlFor="portfolioPrimaryCheck" style={{ fontSize: "13px", fontWeight: "600", color: "var(--text)", cursor: "pointer" }}>
                                     Set as primary portfolio cover image
                                 </label>
                             </div>
@@ -2832,14 +2995,14 @@ function ProviderDashboard() {
                                 <button
                                     type="button"
                                     onClick={() => setShowAddPortfolioModal(false)}
-                                    style={{ flex: 1, padding: "12px", borderRadius: "10px", border: "1px solid #ebd08d", background: "#fff", color: "#835b0a", fontWeight: "700", cursor: "pointer" }}
+                                    style={{ flex: 1, padding: "12px", borderRadius: "10px", border: "1px solid var(--border)", background: "var(--surface)", color: "var(--text-2)", fontWeight: "700", cursor: "pointer" }}
                                 >
                                     Cancel
                                 </button>
                                 <button
                                     type="submit"
                                     disabled={portfolioActionLoading}
-                                    style={{ flex: 2, padding: "12px", borderRadius: "10px", border: "none", background: "linear-gradient(135deg, #e4a62b, #c98e1b)", color: "#fff", fontWeight: "700", cursor: portfolioActionLoading ? "not-allowed" : "pointer" }}
+                                    style={{ flex: 2, padding: "12px", borderRadius: "10px", border: "none", background: "var(--primary)", color: "var(--on-primary)", fontWeight: "700", cursor: portfolioActionLoading ? "not-allowed" : "pointer" }}
                                 >
                                     {portfolioActionLoading ? "Uploading..." : "Publish to Portfolio"}
                                 </button>

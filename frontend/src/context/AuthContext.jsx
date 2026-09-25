@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect } from "react";
+import { API_BASE_URL } from "../config";
 
 const AuthContext = createContext(null);
 
@@ -32,7 +33,7 @@ export function AuthProvider({ children }) {
       }
 
       try {
-        const response = await fetch("http://localhost:5000/api/auth/me", {
+        const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
           method: "GET",
           headers: {
             Authorization: `Bearer ${storedToken}`
@@ -93,7 +94,7 @@ export function AuthProvider({ children }) {
     const storedToken = localStorage.getItem("skillnest_token");
     if (!storedToken) throw new Error("No active session.");
 
-    const res = await fetch("http://localhost:5000/api/users/switch-mode", {
+    const res = await fetch(`${API_BASE_URL}/api/users/switch-mode`, {
       method: "PUT",
       headers: {
         "Content-Type": "application/json",

@@ -40,8 +40,8 @@ export default function PasswordValidator({ password }) {
 
   return (
     <div style={{
-      background: "#fffdfa",
-      border: "1px solid #f1e0a8",
+      background: "var(--surface)",
+      border: "1px solid var(--border)",
       borderRadius: "10px",
       padding: "10px 14px",
       marginTop: "8px",
@@ -51,7 +51,7 @@ export default function PasswordValidator({ password }) {
       <p style={{
         margin: "0 0 6px 0",
         fontWeight: "700",
-        color: "#6e5200",
+        color: "var(--text-2)",
         fontSize: "11px",
         textTransform: "uppercase",
         letterSpacing: "0.5px"
@@ -66,7 +66,7 @@ export default function PasswordValidator({ password }) {
               display: "flex",
               alignItems: "center",
               gap: "6px",
-              color: rule.met ? "#15803d" : "#9ca3af",
+              color: rule.met ? "var(--success)" : "var(--text-3)",
               fontWeight: rule.met ? "600" : "400",
               transition: "color 0.2s ease"
             }}
