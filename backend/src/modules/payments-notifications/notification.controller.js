@@ -24,7 +24,7 @@ const getUserNotifications = async (req, res) => {
       console.error("Error fetching notifications:", error);
       return res.status(500).json({
         success: false,
-        message: "Failed to fetch notifications: " + error.message
+        message: "Failed to fetch notifications."
       });
     }
 
@@ -93,7 +93,7 @@ const markNotificationAsRead = async (req, res) => {
     if (updateError) {
       return res.status(500).json({
         success: false,
-        message: "Failed to update notification: " + updateError.message
+        message: "Failed to update notification."
       });
     }
 
@@ -129,7 +129,7 @@ const markAllAsRead = async (req, res) => {
     if (error) {
       return res.status(500).json({
         success: false,
-        message: "Failed to mark notifications as read: " + error.message
+        message: "Failed to mark notifications as read."
       });
     }
 

@@ -23,27 +23,26 @@ const getAllUsers = async (req, res) => {
   try {
     const { data: users, error } = await supabase
       .from("users")
-      .select("user_id, full_name, email, role, phone, address, is_verified, created_at")
+      .select("*")
       .order("created_at", { ascending: false });
 
     if (error) {
       return res.status(500).json({
         success: false,
         message: "Failed to fetch users.",
-        error: error.message
       });
     }
 
     return res.json({
       success: true,
       count: users?.length || 0,
-      users: users || []
+      // Never send credential fields to the browser
+      users: (users || []).map(({ password_hash, ...u }) => ({ ...u, account_status: u.account_status || "active" }))
     });
   } catch (err) {
     return res.status(500).json({
       success: false,
       message: "Internal server error fetching users.",
-      error: err.message
     });
   }
 };
@@ -72,7 +71,6 @@ const verifyProvider = async (req, res) => {
       return res.status(500).json({
         success: false,
         message: "Failed to update provider verification status.",
-        error: error.message
       });
     }
 
@@ -87,7 +85,6 @@ const verifyProvider = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Error processing provider verification.",
-      error: err.message
     });
   }
 };
@@ -99,6 +96,17 @@ const verifyProvider = async (req, res) => {
 const deleteUser = async (req, res) => {
   try {
     const { id } = req.params;
+
+    if (id === req.user.id) {
+      return res.status(400).json({ success: false, message: "You can't delete your own account." });
+    }
+    const { data: target } = await supabase.from("users").select("role").eq("user_id", id).maybeSingle();
+    if (!target) {
+      return res.status(404).json({ success: false, message: "User not found." });
+    }
+    if (target.role === "admin") {
+      return res.status(403).json({ success: false, message: "Administrator accounts can't be deleted here." });
+    }
     const { error } = await supabase
       .from("users")
       .delete()
@@ -108,7 +116,6 @@ const deleteUser = async (req, res) => {
       return res.status(500).json({
         success: false,
         message: "Failed to delete user.",
-        error: error.message
       });
     }
 
@@ -120,7 +127,6 @@ const deleteUser = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Error deleting user.",
-      error: err.message
     });
   }
 };
@@ -176,7 +182,7 @@ const switchUserMode = async (req, res) => {
       console.error("switchUserMode database error:", error);
       return res.status(500).json({
         success: false,
-        message: "Failed to switch mode: " + error.message
+        message: "Failed to switch mode."
       });
     }
 
@@ -204,7 +210,6 @@ const switchUserMode = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Internal server error switching user mode.",
-      error: err.message
     });
   }
 };

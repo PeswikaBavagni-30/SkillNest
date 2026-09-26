@@ -1,116 +1,97 @@
 /**
- * Razorpay Standard Checkout & UPI App Integration Helper
+ * Payment helpers (SDD §4.4, §9.4)
+ *
+ * The server creates the order for the booking's amount, the customer pays on
+ * Razorpay's own checkout (card / UPI / QR details never reach SkillNest), and
+ * the server verifies the signature before the booking is confirmed.
+ * When the backend has no Razorpay keys it runs a mock gateway, and the
+ * customer picks a simulated outcome instead of opening checkout.
  */
+import { API_BASE_URL } from "../config";
 
-// Load Razorpay Checkout.js script dynamically
+const postJson = async (token, path, body) => {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body)
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, data };
+};
+
+// Step 1: server creates a gateway order -> { gateway, key_id, order_id, amount_paise, ... }
+export async function initiatePayment(token, bookingId) {
+  const { ok, data } = await postJson(token, "/api/payments/initiate", { booking_id: bookingId });
+  if (!ok || !data.success) throw new Error(data.message || "Could not start the payment.");
+  return data;
+}
+
+// Step 3: server verifies the checkout result -> { success, message, payment, booking_status }
+export async function verifyPayment(token, body) {
+  const { data } = await postJson(token, "/api/payments/verify", body);
+  if (data.success === undefined) throw new Error(data.message || "Could not verify the payment.");
+  return data;
+}
+
+export async function reportPaymentFailure(token, bookingId, reason) {
+  await postJson(token, "/api/payments/failed", { booking_id: bookingId, reason }).catch(() => {});
+}
+
 export function loadRazorpayScript() {
   return new Promise((resolve) => {
     if (window.Razorpay) {
       resolve(true);
       return;
     }
-
     const script = document.createElement("script");
     script.src = "https://checkout.razorpay.com/v1/checkout.js";
     script.async = true;
     script.onload = () => resolve(true);
-    script.onerror = () => {
-      console.warn("Failed to load official Razorpay checkout.js script.");
-      resolve(false);
-    };
+    script.onerror = () => resolve(false);
     document.body.appendChild(script);
   });
 }
 
 /**
- * Generate UPI deep links for specific UPI applications
- * @param {Object} params - { vpa, name, amount, bookingId, app }
+ * Step 2: open Razorpay Standard Checkout for a server-created order.
+ * Resolves with { razorpay_order_id, razorpay_payment_id, razorpay_signature },
+ * or rejects with an Error (`dismissed: true` if the customer closed checkout).
  */
-export function getUpiAppDeepLink({ vpa = "skillnest@okaxis", name = "SkillNest", amount, bookingId, app = "universal" }) {
-  const cleanAmount = Number(amount).toFixed(2);
-  const note = `SkillNest_Booking_${bookingId || "Pay"}`;
-  const query = `pa=${encodeURIComponent(vpa)}&pn=${encodeURIComponent(name)}&am=${cleanAmount}&cu=INR&tn=${encodeURIComponent(note)}`;
-
-  switch (app) {
-    case "phonepe":
-      return `phonepe://pay?${query}`;
-    case "gpay":
-      return `tez://upi/pay?${query}`;
-    case "paytm":
-      return `paytmmp://pay?${query}`;
-    case "bhim":
-      return `upi://pay?${query}`;
-    default:
-      return `upi://pay?${query}`;
-  }
-}
-
-/**
- * Launch Real Razorpay Standard Checkout Modal
- * @param {Object} options - Config options
- * @returns {Promise<Object>} - Resolves with payment response { razorpay_payment_id, ... }
- */
-export async function openRazorpayCheckout({
-  booking,
-  amount,
-  user,
-  preferredMethod = "upi",
-  onSuccess,
-  onDismiss,
-  onError
-}) {
-  const isLoaded = await loadRazorpayScript();
-
-  const keyId = import.meta.env.VITE_RAZORPAY_KEY_ID || "rzp_test_1DP5mmOlF5G5ag";
-  const serviceName = booking?.services?.service_name || "SkillNest Service";
-  const amountInPaise = Math.round((Number(amount) || 0) * 100);
-
-  if (isLoaded && window.Razorpay) {
-    try {
-      const rzpOptions = {
-        key: keyId,
-        amount: amountInPaise,
-        currency: "INR",
-        name: "SkillNest Services",
-        description: `Booking payment for ${serviceName}`,
-        image: "https://cdn-icons-png.flaticon.com/512/3135/3135715.png",
-        prefill: {
-          name: user?.name || "SkillNest Customer",
-          email: user?.email || "customer@skillnest.com",
-          contact: user?.phone || "9876543210"
-        },
-        notes: {
-          booking_id: booking?.booking_id || "",
-          service: serviceName
-        },
-        theme: {
-          color: "#c98e1b"
-        },
-        handler: function (response) {
-          if (onSuccess) {
-            onSuccess(response);
-          }
-        },
-        modal: {
-          ondismiss: function () {
-            if (onDismiss) onDismiss();
-          }
-        }
-      };
-
-      const rzp = new window.Razorpay(rzpOptions);
-      rzp.on("payment.failed", function (resp) {
-        console.error("Razorpay payment failed:", resp.error);
-        if (onError) onError(resp.error?.description || "Payment failed at gateway.");
-      });
-
-      rzp.open();
-      return true;
-    } catch (err) {
-      console.warn("Razorpay launch error, falling back:", err);
-    }
+export async function openRazorpayCheckout({ order, booking, user }) {
+  const loaded = await loadRazorpayScript();
+  if (!loaded || !window.Razorpay) {
+    throw new Error("Couldn't load the Razorpay checkout. Check your connection and try again.");
   }
 
-  // Fallback if Razorpay SDK encounters environment restrictions
-  return false;
+  return new Promise((resolve, reject) => {
+    // Checkout stays open after a failed attempt so the customer can retry;
+    // the failure is only reported if they then close it.
+    let lastFailure = null;
+
+    const rzp = new window.Razorpay({
+      key: order.key_id,
+      order_id: order.order_id,
+      amount: order.amount_paise,
+      currency: order.currency || "INR",
+      name: "SkillNest",
+      description: `Booking: ${booking?.services?.service_name || "SkillNest service"}`,
+      prefill: {
+        name: user?.name || "",
+        email: user?.email || "",
+        contact: user?.phone || ""
+      },
+      notes: { booking_id: booking?.booking_id || "" },
+      theme: { color: "#5b47e0" },
+      handler: (response) => resolve(response),
+      modal: {
+        ondismiss: () => reject(lastFailure || Object.assign(new Error("Payment was cancelled."), { dismissed: true }))
+      }
+    });
+
+    rzp.on("payment.failed", (resp) => {
+      lastFailure = new Error(resp.error?.description || "Payment failed at the gateway.");
+    });
+
+    rzp.open();
+  });
 }

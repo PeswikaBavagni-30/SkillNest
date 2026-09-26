@@ -12,9 +12,10 @@ const {
   deleteBooking
 } = require("../controllers/bookingController");
 const { authenticateToken, requireRole } = require("../middleware/authMiddleware");
+const { validate, schemas } = require("../middleware/validate");
 
 // POST /api/bookings - Protected: Customer creates a booking
-router.post("/", authenticateToken, requireRole(["CUSTOMER", "ADMIN"]), createBooking);
+router.post("/", authenticateToken, requireRole(["CUSTOMER", "ADMIN"]), validate(schemas.createBooking), createBooking);
 
 // GET /api/bookings/customer - Protected: Customer views their bookings
 router.get("/customer", authenticateToken, requireRole(["CUSTOMER", "ADMIN"]), getCustomerBookings);
@@ -34,10 +35,12 @@ router.put("/:id/requote", authenticateToken, requireRole(["PROVIDER", "ADMIN"])
 // PUT /api/bookings/:id/requote/respond - Customer accepts or declines the new price
 router.put("/:id/requote/respond", authenticateToken, respondToRequote);
 
-// PUT /api/bookings/:id/status - Protected: Update booking status (PENDING, ACCEPTED, COMPLETED, CANCELLED)
-router.put("/:id/status", authenticateToken, updateBookingStatus);
+// PUT /api/bookings/:id/status or PATCH /api/bookings/:id - Move a booking through its lifecycle
+// { status: accepted | rejected | completed | cancelled, reason? } (confirmed is set by payment)
+router.put("/:id/status", authenticateToken, validate(schemas.bookingStatus), updateBookingStatus);
+router.patch("/:id", authenticateToken, validate(schemas.bookingStatus), updateBookingStatus);
 
-// DELETE /api/bookings/:id - Protected: Cancel / Delete booking
+// DELETE /api/bookings/:id - Cancels the booking (bookings are never erased)
 router.delete("/:id", authenticateToken, deleteBooking);
 
 module.exports = router;

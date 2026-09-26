@@ -1,5 +1,7 @@
-import { createContext, useContext, useState, useEffect } from "react";
+import { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { API_BASE_URL } from "../config";
+
+const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 
 const AuthContext = createContext(null);
 
@@ -113,12 +115,40 @@ export function AuthProvider({ children }) {
     return data.user;
   };
 
-  const logoutUser = () => {
+  const logoutUser = useCallback(() => {
+    const storedToken = localStorage.getItem("skillnest_token");
+    if (storedToken) {
+      // Revoke the session server-side; the local sign-out doesn't wait for it
+      fetch(`${API_BASE_URL}/api/auth/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${storedToken}` }
+      }).catch(() => {});
+    }
     setUser(null);
     setToken(null);
     localStorage.removeItem("skillnest_user");
     localStorage.removeItem("skillnest_token");
-  };
+  }, []);
+
+  // Sign out after 30 minutes without any activity (SDD §9.2, NFR-SEC8)
+  useEffect(() => {
+    if (!user) return undefined;
+    let timer;
+    const reset = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        logoutUser();
+        window.location.assign("/login?reason=idle");
+      }, IDLE_TIMEOUT_MS);
+    };
+    const events = ["mousemove", "keydown", "click", "scroll", "touchstart"];
+    events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
+    reset();
+    return () => {
+      clearTimeout(timer);
+      events.forEach((e) => window.removeEventListener(e, reset));
+    };
+  }, [user, logoutUser]);
 
   return (
     <AuthContext.Provider
@@ -138,6 +168,7 @@ export function AuthProvider({ children }) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   const context = useContext(AuthContext);
   if (!context) {

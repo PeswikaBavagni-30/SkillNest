@@ -16,7 +16,6 @@ const getCategories = async (req, res) => {
       return res.status(500).json({
         success: false,
         message: "Failed to fetch service categories.",
-        error: error.message
       });
     }
 
@@ -30,7 +29,6 @@ const getCategories = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Internal server error while retrieving categories.",
-      error: err.message
     });
   }
 };
@@ -77,7 +75,6 @@ const createCategory = async (req, res) => {
       return res.status(500).json({
         success: false,
         message: "Failed to create category.",
-        error: error.message
       });
     }
 
@@ -91,7 +88,6 @@ const createCategory = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Internal server error while creating category.",
-      error: err.message
     });
   }
 };

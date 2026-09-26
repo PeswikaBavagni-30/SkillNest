@@ -1,6 +1,10 @@
 const supabase = require("../config/supabase");
 const jwt = require("jsonwebtoken");
-const { JWT_SECRET } = require("../config/env");
+const { JWT_SECRET, FRONTEND_URL, SESSION_TTL_MINUTES } = require("../config/env");
+const loginLockout = require("../modules/auth/loginLockout");
+const { logSecurityEvent } = require("../modules/security/securityAudit");
+const { findProfileForAuthUser } = require("../modules/account/profileLookup");
+const { grantProviderAccess } = require("../modules/account/providerAccess");
 const { verifyPassword } = require("../config/supabaseAuth");
 const locationService = require("../modules/location/location.service");
 const dualRoleService = require("../modules/auth/dualRole.service");
@@ -138,7 +142,7 @@ const registerCustomer = async (req, res) => {
           name: existingUser.full_name,
           email: existingUser.email,
           role: "CUSTOMER",
-          is_verified: true,
+          is_verified: existingUser.is_verified,
           isProfileBuilt: Boolean(existingUser.phone || existingUser.address),
           location: userLoc,
           can_switch_mode: true
@@ -212,7 +216,7 @@ const registerCustomer = async (req, res) => {
       }
       return res.status(500).json({
         success: false,
-        message: "Auth account created, but profile setup failed: " + profileError.message
+        message: "Auth account created, but profile setup failed."
       });
     }
 
@@ -249,7 +253,6 @@ const registerCustomer = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Internal server error during customer registration.",
-      error: err.message
     });
   }
 };
@@ -315,7 +318,7 @@ const registerProvider = async (req, res) => {
       }
 
       // User exists as Customer, now registering with same email as Provider -> Dual Role unlocked!
-      await dualRoleService.recordProviderRegistration(normalizedEmail);
+      const providerRow = await grantProviderAccess(existingUser);
       await saveTravelPreferenceFromSignup(existingUser.user_id, req.body);
 
       let userLoc = null;
@@ -337,7 +340,7 @@ const registerProvider = async (req, res) => {
           name: existingUser.full_name,
           email: existingUser.email,
           role: "PROVIDER",
-          is_verified: existingUser.is_verified || false,
+          is_verified: providerRow.is_verified,
           isProfileBuilt: Boolean(existingUser.phone || existingUser.address),
           location: userLoc,
           can_switch_mode: true
@@ -413,7 +416,7 @@ const registerProvider = async (req, res) => {
       }
       return res.status(500).json({
         success: false,
-        message: "Auth account created, but profile setup failed: " + profileError.message
+        message: "Auth account created, but profile setup failed."
       });
     }
 
@@ -451,7 +454,6 @@ const registerProvider = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Internal server error during provider registration.",
-      error: err.message
     });
   }
 };
@@ -480,6 +482,30 @@ const login = async (req, res) => {
     }
 
     const normalizedEmail = email.toLowerCase().trim();
+
+    // Account lockout after repeated failures (REQ-10)
+    const lockedFor = await loginLockout.minutesLocked(normalizedEmail);
+    if (lockedFor > 0) {
+      return res.status(429).json({
+        success: false,
+        code: "ACCOUNT_LOCKED",
+        message: `Too many failed sign-in attempts. Try again in ${lockedFor} minute${lockedFor === 1 ? "" : "s"}, or reset your password.`
+      });
+    }
+
+    // Counts a failed attempt and returns the generic error (never reveals whether the account exists)
+    const rejectCredentials = async () => {
+      const lockedNow = await loginLockout.recordFailure(normalizedEmail);
+      if (lockedNow) {
+        logSecurityEvent({ event: "ACCOUNT_LOCKED", detail: { email: normalizedEmail } });
+        return res.status(429).json({
+          success: false,
+          code: "ACCOUNT_LOCKED",
+          message: `Too many failed sign-in attempts. Your account is locked for ${loginLockout.LOCK_MINUTES} minutes.`
+        });
+      }
+      return res.status(401).json({ success: false, message: "Invalid email or password." });
+    };
 
     // Step 1: Authenticate with Supabase Auth
     const { data: authData, error: authError } = await verifyPassword(normalizedEmail, password);
@@ -517,10 +543,7 @@ const login = async (req, res) => {
           });
         }
         // Requirement 3: Generic invalid credentials error to prevent enumeration
-        return res.status(401).json({
-          success: false,
-          message: "Invalid email or password."
-        });
+        return rejectCredentials();
       }
     } else {
       // Check if user is suspended in Supabase Auth (Requirement 12)
@@ -532,27 +555,32 @@ const login = async (req, res) => {
         });
       }
 
-      const { data: foundProfile } = await supabase
-        .from("users")
-        .select("*")
-        .eq("email", normalizedEmail)
-        .single();
-      profile = foundProfile;
+      // By email, or by auth id after a confirmed email change (keeps the profile in sync)
+      profile = await findProfileForAuthUser({ id: authData.user?.id, email: normalizedEmail });
     }
 
     if (!profile) {
       // Generic message
-      return res.status(401).json({
+      return rejectCredentials();
+    }
+
+    if (profile.account_status === "suspended") {
+      return res.status(403).json({
         success: false,
-        message: "Invalid email or password."
+        code: "ACCOUNT_SUSPENDED",
+        message: "Your account has been suspended. Please contact SkillNest support."
       });
     }
+
+    await loginLockout.clearFailures(normalizedEmail);
+    logSecurityEvent({ event: "LOGIN_SUCCESS", userId: profile.user_id });
 
     const sessionToken = authData?.session?.access_token || jwt.sign(
       { sub: profile.user_id, email: profile.email, role: profile.role },
       JWT_SECRET,
-      { expiresIn: "7d" }
+      { expiresIn: `${SESSION_TTL_MINUTES}m` }
     );
+    const expiresAt = authData?.session?.expires_at || Math.floor(Date.now() / 1000) + SESSION_TTL_MINUTES * 60;
 
     const normalizedRole = (profile.role || "customer").toUpperCase();
     const isProfileBuilt = Boolean(profile.phone || profile.address);
@@ -577,8 +605,8 @@ const login = async (req, res) => {
       },
       session: {
         access_token: sessionToken,
-        refresh_token: sessionToken,
-        expires_at: Math.floor(Date.now() / 1000) + 7 * 24 * 3600
+        refresh_token: authData?.session?.refresh_token || null,
+        expires_at: expiresAt
       }
     });
   } catch (err) {
@@ -586,7 +614,6 @@ const login = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Internal server error during login.",
-      error: err.message
     });
   }
 };
@@ -607,7 +634,7 @@ const forgotPassword = async (req, res) => {
 
     // Trigger Supabase Auth password recovery mechanism
     const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
-      redirectTo: "http://localhost:5173/reset-password"
+      redirectTo: `${FRONTEND_URL}/reset-password`
     });
 
     if (error) {
@@ -624,7 +651,6 @@ const forgotPassword = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Unable to process password reset request at this time.",
-      error: err.message
     });
   }
 };
@@ -658,7 +684,7 @@ const resetPassword = async (req, res) => {
     if (sessionError) {
       return res.status(400).json({
         success: false,
-        message: "Invalid or expired recovery session: " + sessionError.message
+        message: "Invalid or expired recovery session."
       });
     }
 
@@ -670,7 +696,7 @@ const resetPassword = async (req, res) => {
     if (updateError) {
       return res.status(400).json({
         success: false,
-        message: "Failed to update password: " + updateError.message
+        message: updateError.message || "Failed to update password."
       });
     }
 
@@ -683,7 +709,6 @@ const resetPassword = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Error processing password reset.",
-      error: err.message
     });
   }
 };
@@ -693,7 +718,8 @@ const resetPassword = async (req, res) => {
  */
 const updateProfile = async (req, res) => {
   try {
-    const userId = req.user?.id || req.body.userId;
+    // Only ever the signed-in user's own profile (never an id from the request body)
+    const userId = req.user?.id;
     const { name, phone, address, city, state, country, pincode, area, latitude, longitude } = req.body;
 
     if (!userId) {
@@ -741,7 +767,7 @@ const updateProfile = async (req, res) => {
       }
       return res.status(500).json({
         success: false,
-        message: "Failed to update profile: " + error.message
+        message: "Failed to update profile."
       });
     }
 
@@ -770,7 +796,6 @@ const updateProfile = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Internal server error during profile update.",
-      error: err.message
     });
   }
 };
@@ -821,16 +846,20 @@ const getMe = async (req, res) => {
       }
     }
 
-    const { data: profile, error: profileError } = await supabase
-      .from("users")
-      .select("*")
-      .eq("email", userEmail)
-      .single();
+    const profile = await findProfileForAuthUser({ id: userId, email: userEmail });
 
-    if (profileError || !profile) {
+    if (!profile) {
       return res.status(401).json({
         success: false,
         message: "User account profile not found."
+      });
+    }
+
+    if (profile.account_status === "suspended") {
+      return res.status(403).json({
+        success: false,
+        code: "ACCOUNT_SUSPENDED",
+        message: "Your account has been suspended. Please contact SkillNest support."
       });
     }
 
@@ -858,9 +887,34 @@ const getMe = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to retrieve user profile.",
-      error: err.message
     });
   }
+};
+
+/**
+ * Logout (SDD §4.4 POST /auth/logout)
+ * Revokes the Supabase session behind the token so its refresh token stops working.
+ * The client discards the access token itself.
+ */
+const logout = async (req, res) => {
+  const token = req.headers.authorization?.startsWith("Bearer ") ? req.headers.authorization.slice(7) : null;
+  if (token && process.env.SUPABASE_URL) {
+    try {
+      const base = String(process.env.SUPABASE_URL).trim().replace(/\/(rest|auth)\/v1\/?$/, "").replace(/\/+$/, "");
+      await fetch(`${base}/auth/v1/logout?scope=local`, {
+        method: "POST",
+        headers: {
+          apikey: process.env.SUPABASE_PUBLISHABLE_KEY || "",
+          Authorization: `Bearer ${token}`
+        },
+        signal: AbortSignal.timeout(5000)
+      });
+    } catch {
+      // Tokens issued by this backend simply expire; nothing to revoke upstream
+    }
+  }
+  if (req.user?.id) logSecurityEvent({ event: "LOGOUT", userId: req.user.id });
+  return res.json({ success: true, message: "Signed out." });
 };
 
 /**
@@ -881,6 +935,9 @@ module.exports = {
   registerProvider,
   registerUser,
   login,
+  logout,
+  validatePasswordPolicy,
+  validateEmail,
   forgotPassword,
   resetPassword,
   updateProfile,

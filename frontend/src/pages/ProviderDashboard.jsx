@@ -1,15 +1,18 @@
 import { useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import NotificationBell from "../components/NotificationBell";
-import ModeSwitcher from "../components/ModeSwitcher";
 import VerificationModal from "../components/VerificationModal";
-import BookingChatModal from "../components/BookingChatModal";
+import { useWorkspace } from "../context/WorkspaceContext";
+import { CHAT_READ_EVENT } from "../context/workspaceConstants";
 import EarningsPanel from "../components/EarningsPanel";
 import AvailabilityPanel from "../components/AvailabilityPanel";
 import TravelPreferencesCard from "../components/TravelPreferencesCard";
-import AppHeader, { ProfileChip } from "../components/layout/AppHeader";
+import AppHeader, { AppShell } from "../components/layout/AppHeader";
+import { resolveView, viewTitle } from "../components/layout/navConfig";
+import { getServicePhoto, handleServicePhotoError } from "../utils/serviceImages";
 import StatCard, { StatGrid } from "../components/ui/StatCard";
+import InsightsPanel from "../components/onboarding/InsightsPanel";
+import { providerInsights } from "../utils/insights";
 import { API_BASE_URL } from "../config";
 import "./Dashboard.css";
 import Icon from "../components/ui/Icon";
@@ -29,23 +32,13 @@ const getCategoryIcon = (categoryName) => {
 
 function ProviderDashboard() {
     const navigate = useNavigate();
-    const { user, token, updateUser, logoutUser } = useAuth();
+    const { user, token, updateUser } = useAuth();
 
     // Active Sidebar Tab: "dashboard" | "services" | "bookings"
-    const [activeTab, setActiveTab] = useState("dashboard");
+    const { view: viewParam } = useParams();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const activeTab = resolveView("PROVIDER", viewParam);
 
-    // Profile state
-    const [showProfileModal, setShowProfileModal] = useState(false);
-    const [profileName, setProfileName] = useState(user?.name || "");
-    const [profilePhone, setProfilePhone] = useState(user?.phone || "");
-    const [profileAddress, setProfileAddress] = useState(user?.address || "");
-    const [profileCity, setProfileCity] = useState(user?.city || user?.location?.city || "");
-    const [profileState, setProfileState] = useState(user?.state || user?.location?.state || "");
-    const [profilePincode, setProfilePincode] = useState(user?.pincode || user?.location?.pincode || "");
-    const [profileCountry, setProfileCountry] = useState(user?.country || user?.location?.country || "India");
-    const [profileLoading, setProfileLoading] = useState(false);
-    const [profileError, setProfileError] = useState("");
-    const [profileSuccess, setProfileSuccess] = useState("");
 
     // Feature 1: Provider Service Areas State
     const [serviceAreas, setServiceAreas] = useState([]);
@@ -69,7 +62,7 @@ function ProviderDashboard() {
     const [newServiceCategory, setNewServiceCategory] = useState("");
     const [newServicePrice, setNewServicePrice] = useState("");
     const [newServiceDuration, setNewServiceDuration] = useState("60");
-    const [newServiceLocation, setNewServiceLocation] = useState(user?.address || "Bengaluru");
+    const [newServiceLocation, setNewServiceLocation] = useState(user?.location?.city || user?.address || "");
     const [newServiceImage, setNewServiceImage] = useState("");
     const [newServiceDescription, setNewServiceDescription] = useState("");
     const [serviceActionLoading, setServiceActionLoading] = useState(false);
@@ -91,9 +84,16 @@ function ProviderDashboard() {
     // Feature 2: Verification Modal State
     const [showVerificationModal, setShowVerificationModal] = useState(false);
 
+    const verifyParam = searchParams.get("verify");
+    useEffect(() => {
+        if (!verifyParam) return;
+        setShowVerificationModal(true);
+        setSearchParams({}, { replace: true });
+    }, [verifyParam, setSearchParams]);
+
     // Feature 3: Service Image Upload State
     const [serviceImageUploading, setServiceImageUploading] = useState(false);
-    const [serviceImagePreview, setServiceImagePreview] = useState("");
+    const [, setServiceImagePreview] = useState("");
 
     // Feature 4: Portfolio State
     const [portfolio, setPortfolio] = useState([]);
@@ -116,7 +116,7 @@ function ProviderDashboard() {
     const [quoteSuccessMsg, setQuoteSuccessMsg] = useState("");
 
     // Booking messages
-    const [chatBooking, setChatBooking] = useState(null);
+    const { openChat } = useWorkspace();
     const [unreadByBooking, setUnreadByBooking] = useState({});
 
     // Inter-city requote form (one booking at a time)
@@ -186,6 +186,13 @@ function ProviderDashboard() {
     const markChatRead = useCallback((id) => {
         setUnreadByBooking((prev) => (prev[id] ? { ...prev, [id]: 0 } : prev));
     }, []);
+
+    // The docked conversation reports which booking it has read
+    useEffect(() => {
+        const onRead = (e) => markChatRead(e.detail?.bookingId);
+        window.addEventListener(CHAT_READ_EVENT, onRead);
+        return () => window.removeEventListener(CHAT_READ_EVENT, onRead);
+    }, [markChatRead]);
 
     const fetchCategories = async () => {
         try {
@@ -261,9 +268,9 @@ function ProviderDashboard() {
             alert("File is too large. Maximum size is 5MB.");
             return null;
         }
-        const validTypes = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/jpg"];
+        const validTypes = ["image/jpeg", "image/png", "image/webp", "image/jpg"];
         if (!validTypes.includes(file.type)) {
-            alert("Only JPEG, PNG, WEBP, and GIF images are allowed.");
+            alert("Only JPEG, PNG and WEBP images are allowed.");
             return null;
         }
 
@@ -502,56 +509,25 @@ function ProviderDashboard() {
         }
     };
 
-    const handleLogout = () => {
-        logoutUser();
-        navigate("/login");
-    };
 
-    const handleSaveProfile = async (e) => {
-        e.preventDefault();
-        setProfileError("");
-        setProfileSuccess("");
-        setProfileLoading(true);
-
-        try {
-            const response = await fetch(`${API_BASE_URL}/api/users/profile`, {
-                method: "PUT",
-                headers: {
-                    "Content-Type": "application/json",
-                    Authorization: `Bearer ${token}`
-                },
-                body: JSON.stringify({
-                    userId: user?.id,
-                    name: profileName,
-                    phone: profilePhone,
-                    address: profileAddress,
-                    city: profileCity.trim(),
-                    state: profileState.trim(),
-                    pincode: profilePincode.trim(),
-                    country: profileCountry.trim()
-                })
-            });
-
-            const data = await response.json();
-            if (!response.ok || !data.success) {
-                throw new Error(data.message || "Failed to update provider profile.");
-            }
-
-            updateUser(data.user);
-            fetchServiceAreas();
-            setProfileSuccess("Provider profile updated successfully!");
-            setTimeout(() => {
-                setShowProfileModal(false);
-                setProfileSuccess("");
-            }, 1200);
-        } catch (err) {
-            setProfileError(err.message || "An unexpected error occurred.");
-        } finally {
-            setProfileLoading(false);
-        }
-    };
 
     // Add New Service
+    // Listing services needs verified identity (the server enforces it too), so say so before the form
+    const canListServices = Boolean(user?.is_verified) || user?.role === "ADMIN";
+    const openAddService = () => {
+        if (canListServices) return setShowAddServiceModal(true);
+        setShowVerificationModal(true);
+    };
+
+    // "Add a service" shortcut in the menu and in insights: /provider-dashboard/services?add=1
+    const addParam = searchParams.get("add");
+    useEffect(() => {
+        if (!addParam) return;
+        openAddService();
+        setSearchParams({}, { replace: true });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [addParam, setSearchParams]);
+
     const handleAddService = async (e) => {
         e.preventDefault();
         setServiceActionError("");
@@ -571,7 +547,7 @@ function ProviderDashboard() {
                     price: Number(newServicePrice),
                     duration_minutes: Number(newServiceDuration),
                     location: newServiceLocation,
-                    image_url: newServiceImage || "https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=800&q=80",
+                    image_url: newServiceImage || null,
                     description: newServiceDescription
                 })
             });
@@ -668,7 +644,8 @@ function ProviderDashboard() {
     };
 
     // Update Booking Status (Accept, Complete, Cancel)
-    const handleUpdateBookingStatus = async (bookingId, newStatus) => {
+    const handleUpdateBookingStatus = async (bookingId, newStatus, confirmText) => {
+        if (confirmText && !window.confirm(confirmText)) return;
         try {
             const response = await fetch(`${API_BASE_URL}/api/bookings/${bookingId}/status`, {
                 method: "PUT",
@@ -682,6 +659,7 @@ function ProviderDashboard() {
             const data = await response.json();
             if (data.success) {
                 fetchProviderBookings();
+                fetchProviderPayments();
             } else {
                 alert(data.message || "Failed to update booking status.");
             }
@@ -708,173 +686,52 @@ function ProviderDashboard() {
         ? (ratedServices.reduce((sum, s) => sum + s.avg_rating * s.review_count, 0) / totalReviews).toFixed(1)
         : null;
     const totalUnread = Object.values(unreadByBooking).reduce((sum, n) => sum + n, 0);
+    const pendingRequestsCount = bookings.filter((b) => (b.status || "").toLowerCase() === "pending").length;
+    const todayStr = new Date().toISOString().split("T")[0];
+    const upcomingJobs = bookings
+        .filter((b) => ["confirmed", "accepted"].includes((b.status || "").toLowerCase()) && b.booking_date >= todayStr)
+        .sort((a, b) => `${a.booking_date} ${a.booking_time}`.localeCompare(`${b.booking_date} ${b.booking_time}`))
+        .slice(0, 4);
     const activeBookingsCount = bookings.filter((b) => {
         const s = (b.status || "").toLowerCase();
-        return s === "pending" || s === "accepted";
+        return s === "pending" || s === "accepted" || s === "confirmed";
     }).length;
+
+    const insights = providerInsights({
+        user,
+        services: myServices,
+        bookings,
+        paymentsMap,
+        portfolio,
+        serviceAreas,
+        openRequests,
+        unread: totalUnread
+    });
+
+    // Live counts for the shared sidebar (the items themselves come from navConfig)
+    const sidebarBadges = {
+        services: { badge: myServices.length || null },
+        bookings: {
+            badge: totalUnread > 0 ? totalUnread : activeBookingsCount || null,
+            badgeTone: totalUnread > 0 ? "danger" : "primary"
+        },
+        portfolio: { badge: portfolio.length || null },
+        "custom-requests": { badge: openRequests.length || null, badgeTone: "primary" },
+        "service-areas": { badge: serviceAreas.length + (user?.city ? 1 : 0) || null }
+    };
 
     return (
         <div className="provider-dashboard">
+            <AppShell badges={sidebarBadges}>
 
-            <AppHeader homeTo="/provider-dashboard" label="Provider">
-                <ModeSwitcher />
-                <NotificationBell />
+            <AppHeader homeTo="/provider-dashboard" title={viewTitle("PROVIDER", activeTab)} />
 
-                {/* Feature 2: Provider KYC Verification Trigger - Only show if not verified */}
-                {!user?.is_verified && (
-                    <button
-                        onClick={() => setShowVerificationModal(true)}
-                        className="sn-btn sn-btn-accent"
-                        title="Click to check or update KYC Identity Verification"
-                    >
-                        <Icon name="ShieldCheck" /> Verify Identity (KYC)
-                    </button>
-                )}
-
-                <ProfileChip
-                    name={user?.name || "Provider"}
-                    subtitle={user?.isProfileBuilt ? "Verified Pro" : "Build Profile"}
-                    fallbackInitial="P"
-                    onClick={() => setShowProfileModal(true)}
-                    title="Click to view or edit your profile"
-                />
-                <button onClick={handleLogout} className="sn-btn sn-btn-secondary">
-                    Sign out
-                </button>
-            </AppHeader>
-
-            {/* MAIN LAYOUT */}
-            <div className="provider-layout">
-
-                {/* SIDEBAR */}
-                <aside className="provider-sidebar">
-                    <div className="provider-sidebar-menu">
-                        <div className="sidebar-label">PROVIDER MENU</div>
-
-                        <button
-                            onClick={() => setActiveTab("dashboard")}
-                            className={`sidebar-item ${activeTab === "dashboard" ? "active" : ""}`}
-                            style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
-                        >
-                            <span><Icon name="House" /></span>
-                            Dashboard Overview
-                        </button>
-
-                        <button
-                            onClick={() => setActiveTab("services")}
-                            className={`sidebar-item ${activeTab === "services" ? "active" : ""}`}
-                            style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
-                        >
-                            <span><Icon name="Wrench" /></span>
-                            My Services
-                            <span className="sidebar-count">{myServices.length}</span>
-                        </button>
-
-                        <button
-                            onClick={() => setActiveTab("bookings")}
-                            className={`sidebar-item ${activeTab === "bookings" ? "active" : ""}`}
-                            style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
-                        >
-                            <span><Icon name="Calendar" /></span>
-                            Customer Bookings
-                            {activeBookingsCount > 0 && (
-                                <span className="sidebar-count" style={{ background: "var(--primary)", color: "var(--on-primary)" }}>
-                                    {activeBookingsCount}
-                                </span>
-                            )}
-                            {totalUnread > 0 && (
-                                <span className="sidebar-count" style={{ background: "var(--danger)", color: "var(--on-primary)" }} title="Unread messages">
-                                    <Icon name="MessageCircle" /> {totalUnread}
-                                </span>
-                            )}
-                        </button>
-
-                        {/* Feature 4: Portfolio Tab */}
-                        <button
-                            onClick={() => setActiveTab("earnings")}
-                            className={`sidebar-item ${activeTab === "earnings" ? "active" : ""}`}
-                            style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
-                        >
-                            <span><Icon name="Wallet" /></span>
-                            Earnings
-                        </button>
-
-                        <button
-                            onClick={() => setActiveTab("availability")}
-                            className={`sidebar-item ${activeTab === "availability" ? "active" : ""}`}
-                            style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
-                        >
-                            <span><Icon name="CalendarDays" /></span>
-                            Availability
-                        </button>
-
-                        <button
-                            onClick={() => setActiveTab("portfolio")}
-                            className={`sidebar-item ${activeTab === "portfolio" ? "active" : ""}`}
-                            style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
-                        >
-                            <span><Icon name="Palette" /></span>
-                            Work Portfolio
-                            <span className="sidebar-count">{portfolio.length}</span>
-                        </button>
-
-                        {/* Feature 5: Custom Service Requests Tab */}
-                        <button
-                            onClick={() => setActiveTab("custom-requests")}
-                            className={`sidebar-item ${activeTab === "custom-requests" ? "active" : ""}`}
-                            style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
-                        >
-                            <span><Icon name="Megaphone" /></span>
-                            Custom Requests
-                            {openRequests.length > 0 && (
-                                <span className="sidebar-count" style={{ background: "var(--primary)", color: "var(--on-primary)" }}>
-                                    {openRequests.length}
-                                </span>
-                            )}
-                        </button>
-
-                        {/* Feature 1: Service Coverage Areas Tab */}
-                        <button
-                            onClick={() => setActiveTab("service-areas")}
-                            className={`sidebar-item ${activeTab === "service-areas" ? "active" : ""}`}
-                            style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
-                        >
-                            <span><Icon name="MapPin" /></span>
-                            Service Areas
-                            <span className="sidebar-count" style={{ background: "var(--primary)", color: "var(--on-primary)" }}>
-                                {serviceAreas.length + (user?.city ? 1 : 0)}
-                            </span>
-                        </button>
-
-                        {/* Feature 2: Identity KYC Sidebar Item */}
-                        <button
-                            onClick={() => setShowVerificationModal(true)}
-                            className="sidebar-item"
-                            style={{ width: "100%", textAlign: "left", cursor: "pointer" }}
-                        >
-                            <span><Icon name="ShieldCheck" /></span>
-                            Identity KYC
-                            <span className="sidebar-count" style={{
-                                background: user?.is_verified ? "var(--success)" : "var(--accent-soft)",
-                                color: user?.is_verified ? "var(--on-primary)" : "var(--accent-text)"
-                            }}>
-                                {user?.is_verified ? "✓ Verified" : "Pending"}
-                            </span>
-                        </button>
-                    </div>
-
-                    <div className="sidebar-bottom-section">
-                        <div className="sidebar-divider"></div>
-                        <div className="sidebar-promo">
-                            <span><Icon name="Lightbulb" /> Pro Tip</span>
-                            <p>Keep your service prices competitive and respond to booking requests quickly to earn top provider badges.</p>
-                        </div>
-                    </div>
-                </aside>
 
                 {/* MAIN CONTENT AREA */}
-                <main className="provider-main">
+                <main className="sn-container provider-main">
 
+                    {activeTab === "dashboard" && (
+                    <>
                     {/* Page heading */}
                     <div className="sn-page-head">
                         <div>
@@ -943,7 +800,7 @@ function ProviderDashboard() {
 
                     <StatGrid>
                         <StatCard icon="Wallet" label="Total realized revenue" value={`₹${totalEarnings.toLocaleString()}`} hint="From paid bookings" />
-                        <StatCard icon="Calendar" label="Active bookings" value={activeBookingsCount} hint="Pending & accepted" />
+                        <StatCard icon="Calendar" label="Active bookings" value={activeBookingsCount} hint="Pending, accepted & confirmed" />
                         <StatCard icon="Wrench" label="Offered services" value={myServices.length} hint="Active in catalog" />
                         <StatCard
                             icon="Star"
@@ -952,6 +809,50 @@ function ProviderDashboard() {
                             hint={overallRating ? `★ ${overallRating} from ${totalReviews} review${totalReviews === 1 ? "" : "s"}` : "No reviews yet"}
                         />
                     </StatGrid>
+
+                    <InsightsPanel title="Grow your business" insights={insights} />
+
+                    <div className="sn-admin-grid">
+                        <section className="sn-panel">
+                            <h3>Needs your attention</h3>
+                            <ul className="sn-todo">
+                                <li>
+                                    <span><strong>{pendingRequestsCount}</strong> booking request{pendingRequestsCount === 1 ? "" : "s"} waiting for your answer</span>
+                                    <Link to="/provider-dashboard/bookings" className="sn-btn sn-btn-secondary">Review</Link>
+                                </li>
+                                <li>
+                                    <span><strong>{openRequests.length}</strong> open custom request{openRequests.length === 1 ? "" : "s"} near you</span>
+                                    <Link to="/provider-dashboard/custom-requests" className="sn-btn sn-btn-secondary">Quote</Link>
+                                </li>
+                                <li>
+                                    <span><strong>{myServices.length}</strong> service{myServices.length === 1 ? "" : "s"} listed</span>
+                                    <Link to="/provider-dashboard/services" className="sn-btn sn-btn-secondary">Manage</Link>
+                                </li>
+                            </ul>
+                        </section>
+
+                        <section className="sn-panel">
+                            <h3>Upcoming jobs</h3>
+                            {upcomingJobs.length === 0 ? (
+                                <p className="sn-muted">No confirmed jobs coming up. Accepted bookings appear here once the customer pays.</p>
+                            ) : (
+                                <ul className="sn-list">
+                                    {upcomingJobs.map((b) => (
+                                        <li key={b.booking_id}>
+                                            <div>
+                                                <strong>{b.services?.service_name || "Service"}</strong>
+                                                <span>{b.booking_date} · {String(b.booking_time || "").slice(0, 5)} · {b.customer?.full_name || "Customer"}</span>
+                                            </div>
+                                            <span className="sn-badge sn-badge--violet">{b.status}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            <Link to="/provider-dashboard/bookings" className="sn-btn sn-btn-secondary" style={{ marginTop: 12 }}>All bookings</Link>
+                        </section>
+                    </div>
+                    </>
+                    )}
 
                     {/* ================================
                         MEMBER 2: MY SERVICES SECTION
@@ -973,23 +874,34 @@ function ProviderDashboard() {
                             <div className="provider-section-header">
                                 <div>
                                     <span className="section-label">AVAILABILITY</span>
-                                    <h2>Working Hours & Days Off</h2>
+                                    <h2>Calendar, working hours & days off</h2>
                                 </div>
                             </div>
-                            <AvailabilityPanel token={token} />
+                            <AvailabilityPanel
+                                token={token}
+                                bookings={bookings}
+                                paymentsMap={paymentsMap}
+                                onMessage={(bk) => openChat(bk, bk.customer?.full_name || "Customer")}
+                                onOpenBookings={() => navigate("/provider-dashboard/bookings")}
+                            />
                         </section>
                     )}
 
-                    {(activeTab === "dashboard" || activeTab === "services") && (
+                    {activeTab === "services" && (
                         <section className="provider-section" style={{ marginTop: "24px" }}>
                             <div className="provider-section-header">
                                 <div>
                                     <span className="section-label">MY SERVICES CATALOG</span>
                                     <h2>My Listed Services</h2>
+                                    {!canListServices && (
+                                        <p className="sn-muted" style={{ margin: "6px 0 0", fontSize: 13 }}>
+                                            <Icon name="ShieldCheck" /> Verify your identity to list services. Customers only see verified providers.
+                                        </p>
+                                    )}
                                 </div>
                                 <button
                                     className="add-service-button"
-                                    onClick={() => setShowAddServiceModal(true)}
+                                    onClick={openAddService}
                                     style={{ cursor: "pointer" }}
                                 >
                                     + Add New Service
@@ -1015,7 +927,7 @@ function ProviderDashboard() {
                                     </p>
                                     <button
                                         className="add-service-button"
-                                        onClick={() => setShowAddServiceModal(true)}
+                                        onClick={openAddService}
                                         style={{ marginTop: "16px", cursor: "pointer" }}
                                     >
                                         + Create Service Now
@@ -1025,9 +937,13 @@ function ProviderDashboard() {
                                 <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
                                     {myServices.map((srv) => (
                                         <div className="provider-service-card" key={srv.service_id}>
-                                            <div className="provider-service-icon">
-                                                <Icon name={getCategoryIcon(srv.service_categories?.category_name)} />
-                                            </div>
+                                            <img
+                                                className="provider-service-thumb"
+                                                src={getServicePhoto(srv)}
+                                                alt={srv.service_name}
+                                                loading="lazy"
+                                                onError={(e) => handleServicePhotoError(e, srv)}
+                                            />
 
                                             <div className="provider-service-info">
                                                 <span style={{ color: "var(--accent-text)", fontWeight: "700" }}>
@@ -1037,7 +953,7 @@ function ProviderDashboard() {
                                                 <p>{srv.description}</p>
 
                                                 <div className="provider-service-meta">
-                                                    <span><Icon name="MapPin" /> {srv.location || "Bengaluru"}</span>
+                                                    <span><Icon name="MapPin" /> {srv.location || "Your service area"}</span>
                                                     <span><Icon name="Timer" /> {srv.duration_minutes || 60} mins</span>
                                                     <span style={{
                                                         padding: "2px 8px",
@@ -1091,7 +1007,7 @@ function ProviderDashboard() {
                     {/* ================================
                         MEMBER 3: PROVIDER BOOKINGS SECTION
                     ================================ */}
-                    {(activeTab === "dashboard" || activeTab === "bookings") && (
+                    {activeTab === "bookings" && (
                         <section className="provider-section" style={{ marginTop: "32px" }}>
                             <div className="provider-section-header">
                                 <div>
@@ -1109,7 +1025,7 @@ function ProviderDashboard() {
 
                             {/* Booking Status Tabs */}
                             <div style={{ display: "flex", gap: "10px", marginBottom: "20px", flexWrap: "wrap" }}>
-                                {["all", "pending", "accepted", "completed", "cancelled"].map((tab) => (
+                                {["all", "pending", "accepted", "confirmed", "completed", "cancelled", "rejected"].map((tab) => (
                                     <button
                                         key={tab}
                                         onClick={() => setBookingFilterTab(tab)}
@@ -1154,8 +1070,10 @@ function ProviderDashboard() {
                                         const status = (bk.status || "pending").toLowerCase();
                                         const isPending = status === "pending";
                                         const isAccepted = status === "accepted";
+                                        const isConfirmed = status === "confirmed";
                                         const isCompleted = status === "completed";
-                                        const isCancelled = status === "cancelled";
+                                        // Declined bookings end the same way as cancelled ones
+                                        const isCancelled = status === "cancelled" || status === "rejected";
 
                                         return (
                                             <div
@@ -1237,20 +1155,22 @@ function ProviderDashboard() {
                                                                 textTransform: "uppercase",
                                                                 background:
                                                                     isPending ? "var(--accent-soft)" :
-                                                                    isAccepted ? "var(--info-bg)" :
+                                                                    isAccepted || isConfirmed ? "var(--info-bg)" :
                                                                     isCompleted ? "var(--success-bg)" : "var(--danger-bg)",
                                                                 color:
                                                                     isPending ? "var(--text-2)" :
-                                                                    isAccepted ? "var(--info)" :
+                                                                    isAccepted || isConfirmed ? "var(--info)" :
                                                                     isCompleted ? "var(--success)" : "var(--danger)"
                                                             }}>
-                                                                {status}
+                                                                {status === "rejected" ? "declined" : status}
                                                             </span>
 
                                                             {/* Member 4: Payment Status Indicator */}
                                                             {(() => {
                                                                 const p = paymentsMap[bk.booking_id];
                                                                 const isPaid = p && p.payment_status === "success";
+                                                                const isRefunded = p && p.payment_status === "refunded";
+                                                                if (!p && (isPending || isCancelled)) return null;
                                                                 return (
                                                                     <span style={{
                                                                         padding: "4px 10px",
@@ -1262,7 +1182,7 @@ function ProviderDashboard() {
                                                                         color: isPaid ? "var(--success)" : "var(--text-2)",
                                                                         border: isPaid ? "1px solid var(--success-border)" : "1px solid var(--border)"
                                                                     }}>
-                                                                        {isPaid ? "✓ Paid" : "Unpaid"}
+                                                                        {isPaid ? "✓ Paid" : isRefunded ? "↺ Refunded" : "Unpaid"}
                                                                     </span>
                                                                 );
                                                             })()}
@@ -1343,7 +1263,7 @@ function ProviderDashboard() {
                                                                 </button>
                                                                 )}
                                                                 <button
-                                                                    onClick={() => handleUpdateBookingStatus(bk.booking_id, "cancelled")}
+                                                                    onClick={() => handleUpdateBookingStatus(bk.booking_id, "rejected", "Decline this booking request? The customer will be notified.")}
                                                                     style={{
                                                                         padding: "8px 14px",
                                                                         background: "var(--danger-bg)",
@@ -1362,6 +1282,29 @@ function ProviderDashboard() {
 
                                                         {isAccepted && (
                                                             <>
+                                                                <span style={{ fontSize: "12px", fontWeight: "700", color: "var(--text-3)" }}>
+                                                                    <Icon name="Hourglass" /> Awaiting customer payment
+                                                                </span>
+                                                                <button
+                                                                    onClick={() => handleUpdateBookingStatus(bk.booking_id, "cancelled", "Cancel this booking? The customer will be notified.")}
+                                                                    style={{
+                                                                        padding: "8px 14px",
+                                                                        background: "var(--danger-bg)",
+                                                                        color: "var(--danger)",
+                                                                        border: "1px solid var(--danger-border)",
+                                                                        borderRadius: "8px",
+                                                                        fontWeight: "700",
+                                                                        fontSize: "13px",
+                                                                        cursor: "pointer"
+                                                                    }}
+                                                                >
+                                                                    Cancel
+                                                                </button>
+                                                            </>
+                                                        )}
+
+                                                        {isConfirmed && (
+                                                            <>
                                                                 <button
                                                                     onClick={() => handleUpdateBookingStatus(bk.booking_id, "completed")}
                                                                     style={{
@@ -1378,7 +1321,7 @@ function ProviderDashboard() {
                                                                     Mark Complete ★
                                                                 </button>
                                                                 <button
-                                                                    onClick={() => handleUpdateBookingStatus(bk.booking_id, "cancelled")}
+                                                                    onClick={() => handleUpdateBookingStatus(bk.booking_id, "cancelled", "Cancel this paid booking? The customer will get a full refund.")}
                                                                     style={{
                                                                         padding: "8px 14px",
                                                                         background: "var(--danger-bg)",
@@ -1397,7 +1340,7 @@ function ProviderDashboard() {
 
                                                         {!isCancelled && (
                                                             <button
-                                                                onClick={() => setChatBooking(bk)}
+                                                                onClick={() => openChat(bk, (bk.customer?.full_name || "Customer"))}
                                                                 style={{
                                                                     position: "relative",
                                                                     padding: "8px 14px",
@@ -1889,7 +1832,7 @@ function ProviderDashboard() {
                                         </div>
                                     </div>
                                     <button
-                                        onClick={() => setShowProfileModal(true)}
+                                        onClick={() => navigate("/settings")}
                                         style={{
                                             padding: "8px 16px",
                                             background: "var(--surface)",
@@ -2091,20 +2034,11 @@ function ProviderDashboard() {
                         </section>
                     )}
                 </main>
-            </div>
+            </AppShell>
 
             {/* ================================
                 ADD SERVICE MODAL (MEMBER 2)
             ================================ */}
-            {chatBooking && (
-                <BookingChatModal
-                    booking={chatBooking}
-                    otherPartyName={chatBooking.customer?.full_name || "Customer"}
-                    token={token}
-                    onClose={() => setChatBooking(null)}
-                    onMessagesRead={markChatRead}
-                />
-            )}
 
             {showAddServiceModal && (
                 <div style={{
@@ -2268,7 +2202,7 @@ function ProviderDashboard() {
                                 <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
                                     <input
                                         type="file"
-                                        accept="image/jpeg,image/png,image/webp,image/gif"
+                                        accept="image/jpeg,image/png,image/webp"
                                         onChange={async (e) => {
                                             const file = e.target.files?.[0];
                                             if (file) {
@@ -2497,7 +2431,7 @@ function ProviderDashboard() {
                                 <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
                                     <input
                                         type="file"
-                                        accept="image/jpeg,image/png,image/webp,image/gif"
+                                        accept="image/jpeg,image/png,image/webp"
                                         onChange={async (e) => {
                                             const file = e.target.files?.[0];
                                             if (file) {
@@ -2631,14 +2565,14 @@ function ProviderDashboard() {
                             <div>
                                 <span style={{ color: "var(--text-3)" }}>Customer Name:</span>
                                 <div style={{ fontWeight: "700", color: "var(--text)" }}>
-                                    {selectedBookingDetails.customer?.full_name || "Valued Client"}
+                                    {selectedBookingDetails.customer?.full_name || "Customer"}
                                 </div>
                             </div>
 
                             <div>
                                 <span style={{ color: "var(--text-3)" }}>Customer Contact:</span>
                                 <div style={{ color: "var(--text)" }}>
-                                    <Icon name="Phone" /> {selectedBookingDetails.customer?.phone || "Phone provided on dispatch"} · <Icon name="Mail" /> {selectedBookingDetails.customer?.email || "Email on file"}
+                                    <Icon name="Phone" /> {selectedBookingDetails.customer?.phone || "No phone number shared"}{selectedBookingDetails.customer?.email && <> · <Icon name="Mail" /> {selectedBookingDetails.customer.email}</>}
                                 </div>
                             </div>
 
@@ -2680,210 +2614,6 @@ function ProviderDashboard() {
                         >
                             Close Details
                         </button>
-                    </div>
-                </div>
-            )}
-
-            {/* ================================
-                PROFILE MODAL
-            ================================ */}
-            {showProfileModal && (
-                <div style={{
-                    position: "fixed",
-                    top: 0,
-                    left: 0,
-                    width: "100vw",
-                    height: "100vh",
-                    background: "rgba(0, 0, 0, 0.55)",
-                    backdropFilter: "blur(6px)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    zIndex: 9999,
-                    padding: "20px"
-                }}>
-                    <div style={{
-                        background: "var(--surface)",
-                        borderRadius: "16px",
-                        padding: "30px",
-                        maxWidth: "460px",
-                        width: "100%",
-                        boxShadow: "0 20px 40px rgba(0, 0, 0, 0.15)",
-                        border: "1px solid var(--border)",
-                        position: "relative"
-                    }}>
-                        <button
-                            type="button"
-                            onClick={() => setShowProfileModal(false)}
-                            style={{
-                                position: "absolute",
-                                top: "18px",
-                                right: "18px",
-                                background: "none",
-                                border: "none",
-                                fontSize: "18px",
-                                cursor: "pointer",
-                                color: "var(--text-3)"
-                            }}
-                        >
-                            ✕
-                        </button>
-
-                        <div style={{ marginBottom: "20px" }}>
-                            <span style={{ fontSize: "11px", fontWeight: "700", color: "var(--accent-text)", textTransform: "uppercase" }}>
-                                Provider Profile
-                            </span>
-                            <h2 style={{ margin: "4px 0 0 0", color: "var(--text)" }}>
-                                {user?.isProfileBuilt ? "Edit Provider Profile" : "Build Provider Profile"}
-                            </h2>
-                        </div>
-
-                        {profileError && (
-                            <div style={{
-                                padding: "10px 14px",
-                                background: "var(--danger-bg)",
-                                border: "1px solid var(--danger-border)",
-                                borderRadius: "8px",
-                                color: "var(--danger)",
-                                fontSize: "13px",
-                                marginBottom: "16px"
-                            }}>
-                                {profileError}
-                            </div>
-                        )}
-
-                        {profileSuccess && (
-                            <div style={{
-                                padding: "10px 14px",
-                                background: "var(--success-bg)",
-                                border: "1px solid var(--success-border)",
-                                borderRadius: "8px",
-                                color: "var(--success)",
-                                fontSize: "13px",
-                                marginBottom: "16px",
-                                fontWeight: "700"
-                            }}>
-                                ✓ {profileSuccess}
-                            </div>
-                        )}
-
-                        <form onSubmit={handleSaveProfile}>
-                            <div style={{ marginBottom: "14px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
-                                    Full Name / Business Name
-                                </label>
-                                <input
-                                    type="text"
-                                    value={profileName}
-                                    onChange={(e) => setProfileName(e.target.value)}
-                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid var(--border)", fontSize: "14px" }}
-                                />
-                            </div>
-
-                            <div style={{ marginBottom: "14px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
-                                    Contact Phone
-                                </label>
-                                <input
-                                    type="tel"
-                                    value={profilePhone}
-                                    onChange={(e) => setProfilePhone(e.target.value)}
-                                    placeholder="+91 98765 43210"
-                                    style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "1px solid var(--border)", fontSize: "14px" }}
-                                />
-                            </div>
-
-                            <div style={{ padding: "14px", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "12px", marginBottom: "20px" }}>
-                                <div style={{ fontSize: "12px", fontWeight: "700", color: "var(--text-2)", marginBottom: "10px", textTransform: "uppercase" }}>
-                                    <Icon name="MapPin" /> Primary Service Base Location
-                                </div>
-
-                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "10px" }}>
-                                    <div>
-                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
-                                            Base City *
-                                        </label>
-                                        <input
-                                            type="text"
-                                            required
-                                            placeholder="e.g. Kottayam, Bengaluru"
-                                            value={profileCity}
-                                            onChange={(e) => setProfileCity(e.target.value)}
-                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
-                                        />
-                                    </div>
-                                    <div>
-                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
-                                            State
-                                        </label>
-                                        <input
-                                            type="text"
-                                            placeholder="e.g. Kerala, Karnataka"
-                                            value={profileState}
-                                            onChange={(e) => setProfileState(e.target.value)}
-                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
-                                        />
-                                    </div>
-                                </div>
-
-                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "10px" }}>
-                                    <div>
-                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
-                                            PIN Code
-                                        </label>
-                                        <input
-                                            type="text"
-                                            placeholder="e.g. 686001"
-                                            value={profilePincode}
-                                            onChange={(e) => setProfilePincode(e.target.value)}
-                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
-                                        />
-                                    </div>
-                                    <div>
-                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
-                                            Country
-                                        </label>
-                                        <input
-                                            type="text"
-                                            placeholder="India"
-                                            value={profileCountry}
-                                            onChange={(e) => setProfileCountry(e.target.value)}
-                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
-                                        />
-                                    </div>
-                                </div>
-
-                                <div>
-                                    <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
-                                        Workshop / Office Base Address
-                                    </label>
-                                    <textarea
-                                        rows="2"
-                                        value={profileAddress}
-                                        onChange={(e) => setProfileAddress(e.target.value)}
-                                        placeholder="Enter your street/shop address..."
-                                        style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)", resize: "vertical" }}
-                                    />
-                                </div>
-                            </div>
-
-                            <div style={{ display: "flex", gap: "12px" }}>
-                                <button
-                                    type="button"
-                                    onClick={() => setShowProfileModal(false)}
-                                    style={{ flex: 1, padding: "12px", borderRadius: "10px", border: "1px solid var(--border)", background: "var(--surface)", color: "var(--text-2)", fontWeight: "700", cursor: "pointer" }}
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={profileLoading}
-                                    style={{ flex: 2, padding: "12px", borderRadius: "10px", border: "none", background: "var(--primary)", color: "var(--on-primary)", fontWeight: "700", cursor: profileLoading ? "not-allowed" : "pointer" }}
-                                >
-                                    {profileLoading ? "Saving..." : "Save Profile"}
-                                </button>
-                            </div>
-                        </form>
                     </div>
                 </div>
             )}
@@ -2948,7 +2678,7 @@ function ProviderDashboard() {
                                 <input
                                     type="file"
                                     required
-                                    accept="image/jpeg,image/png,image/webp,image/gif"
+                                    accept="image/jpeg,image/png,image/webp"
                                     onChange={(e) => {
                                         const file = e.target.files?.[0];
                                         if (file) {

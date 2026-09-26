@@ -1,10 +1,11 @@
 import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { resolvePortal } from "./layout/navConfig";
 
 const VIEWS = [
-  { label: "Admin", path: "/admin-dashboard" },
-  { label: "Customer", path: "/customer-dashboard" },
-  { label: "Provider", path: "/provider-dashboard" }
+  { label: "Admin", path: "/admin-dashboard", portal: "ADMIN" },
+  { label: "Customer", path: "/dashboard", portal: "CUSTOMER" },
+  { label: "Provider", path: "/provider-dashboard", portal: "PROVIDER" }
 ];
 
 /**
@@ -18,9 +19,11 @@ export default function DevViewSwitcher() {
   const location = useLocation();
 
   if (!import.meta.env.DEV || user?.role !== "ADMIN") return null;
+  const viewing = resolvePortal(user, location.pathname);
 
   return (
     <div
+      className="dev-view-switcher"
       style={{
         position: "fixed",
         left: "72px",
@@ -41,7 +44,7 @@ export default function DevViewSwitcher() {
         DEV · View as
       </span>
       {VIEWS.map((v) => {
-        const active = location.pathname === v.path;
+        const active = viewing === v.portal;
         return (
           <button
             key={v.path}

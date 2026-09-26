@@ -82,7 +82,7 @@ function ResetPassword() {
           navigate("/login");
         }, 2000);
       }
-    } catch (err) {
+    } catch {
       setError("Unable to connect to SkillNest server. Please ensure the backend is running.");
     } finally {
       setLoading(false);

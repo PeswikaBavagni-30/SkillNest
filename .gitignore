@@ -52,3 +52,9 @@ Thumbs.db
 # Local tooling (not part of the app)
 .claude/
 graphify-out/
+
+# Legacy JSON stores (real user data, imported into Supabase). Never commit.
+backend/data/
+
+# Local notes / course documents
+*.pdf

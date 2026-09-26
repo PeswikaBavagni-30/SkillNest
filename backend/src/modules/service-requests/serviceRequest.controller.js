@@ -63,7 +63,8 @@ const getServiceRequests = async (req, res) => {
     } else if (userRole === "ADMIN") {
       customerId = null;
     } else {
-      if (!status) customerId = userId;
+      // Customers only ever list their own requests
+      customerId = userId;
     }
 
     const requests = await serviceRequestService.getRequests({
@@ -83,7 +84,6 @@ const getServiceRequests = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to fetch custom service requests.",
-      error: err.message
     });
   }
 };
@@ -91,6 +91,16 @@ const getServiceRequests = async (req, res) => {
 /**
  * GET /api/service-requests/:id
  */
+/**
+ * Quotes on a request are visible in full to its customer and to admins;
+ * any other user (a provider) sees only their own quote.
+ */
+const visibleResponses = (request, user) => {
+  const all = request.responses || [];
+  if (user?.role === "ADMIN" || request.customer_id === user?.id) return all;
+  return all.filter((r) => r.provider_id === user?.id);
+};
+
 const getServiceRequestById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -106,14 +116,13 @@ const getServiceRequestById = async (req, res) => {
 
     return res.json({
       success: true,
-      request
+      request: { ...request, responses: visibleResponses(request, req.user) }
     });
   } catch (err) {
     console.error("getServiceRequestById error:", err);
     return res.status(500).json({
       success: false,
       message: "Error fetching request details.",
-      error: err.message
     });
   }
 };
@@ -225,10 +234,11 @@ const getRequestResponses = async (req, res) => {
       });
     }
 
+    const responses = visibleResponses(request, req.user);
     return res.json({
       success: true,
-      count: request.responses?.length || 0,
-      responses: request.responses || []
+      count: responses.length,
+      responses
     });
   } catch (err) {
     return res.status(500).json({

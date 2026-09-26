@@ -1,15 +1,19 @@
-import { useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import NotificationBell from "../components/NotificationBell";
 import PaymentModal from "../components/PaymentModal";
-import ModeSwitcher from "../components/ModeSwitcher";
 import ProviderPortfolioModal from "../components/ProviderPortfolioModal";
 import CustomServiceRequestModal from "../components/CustomServiceRequestModal";
-import BookingChatModal from "../components/BookingChatModal";
+import { useWorkspace } from "../context/WorkspaceContext";
+import { CHAT_READ_EVENT } from "../context/workspaceConstants";
 import ReviewModal from "../components/ReviewModal";
-import AppHeader, { ProfileChip, PageContainer } from "../components/layout/AppHeader";
+import AppHeader, { AppShell, PageContainer } from "../components/layout/AppHeader";
+import { resolveView, viewPath, viewTitle } from "../components/layout/navConfig";
+import { getServicePhoto, handleServicePhotoError } from "../utils/serviceImages";
+import { getInitial } from "../utils/initial";
 import StatCard, { StatGrid } from "../components/ui/StatCard";
+import InsightsPanel from "../components/onboarding/InsightsPanel";
+import { customerInsights } from "../utils/insights";
 import { API_BASE_URL } from "../config";
 import "./Dashboard.css";
 import Icon from "../components/ui/Icon";
@@ -71,20 +75,9 @@ const unreadBadgeStyle = { position: "absolute", top: "-7px", right: "-7px", min
 
 function CustomerDashboard() {
     const navigate = useNavigate();
-    const { user, token, updateUser, logoutUser } = useAuth();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const { user, token } = useAuth();
 
-    // Profile state
-    const [showProfileModal, setShowProfileModal] = useState(false);
-    const [profileName, setProfileName] = useState(user?.name || "");
-    const [profilePhone, setProfilePhone] = useState(user?.phone || "");
-    const [profileAddress, setProfileAddress] = useState(user?.address || "");
-    const [profileCity, setProfileCity] = useState(user?.city || user?.location?.city || "");
-    const [profileState, setProfileState] = useState(user?.state || user?.location?.state || "");
-    const [profilePincode, setProfilePincode] = useState(user?.pincode || user?.location?.pincode || "");
-    const [profileCountry, setProfileCountry] = useState(user?.country || user?.location?.country || "India");
-    const [profileLoading, setProfileLoading] = useState(false);
-    const [profileError, setProfileError] = useState("");
-    const [profileSuccess, setProfileSuccess] = useState("");
 
     // Feature 1: Location Filter & Discovery State
     const [selectedLocationCity, setSelectedLocationCity] = useState(() => {
@@ -101,11 +94,13 @@ function CustomerDashboard() {
     const [searchQuery, setSearchQuery] = useState("");
 
     // Dashboard view: "explore" | "bookings" | "requests"
-    const [activeView, setActiveView] = useState("explore");
+    const { view: viewParam } = useParams();
+    const activeView = resolveView("CUSTOMER", viewParam);
+    const setActiveView = (view) => navigate(viewPath("CUSTOMER", view));
     // Typing in the header search always shows the service results
     const handleSearchChange = (value) => {
         setSearchQuery(value);
-        if (value) setActiveView("explore");
+        if (value && activeView !== "explore") setActiveView("explore");
     };
 
     // Service search filters
@@ -143,7 +138,7 @@ function CustomerDashboard() {
     const [selectedBookingDetails, setSelectedBookingDetails] = useState(null);
 
     // Booking messages + reviews
-    const [chatBooking, setChatBooking] = useState(null);
+    const { openChat } = useWorkspace();
     const [unreadByBooking, setUnreadByBooking] = useState({});
     const [reviewBooking, setReviewBooking] = useState(null);
 
@@ -171,9 +166,11 @@ function CustomerDashboard() {
         }
     }, [token]);
 
-    // Refetch services when category, search, location, or filters change
+    // Refetch services when category, search, location, or filters change.
+    // Typing is debounced so each keystroke doesn't fire a request.
     useEffect(() => {
-        fetchServices();
+        const timer = setTimeout(fetchServices, searchQuery.trim() ? 300 : 0);
+        return () => clearTimeout(timer);
     }, [selectedCategory, searchQuery, selectedLocationCity, minPrice, maxPrice, minRating, verifiedOnly, sortBy]);
 
     // Load bookable time slots whenever the booking modal's service or date changes
@@ -228,6 +225,13 @@ function CustomerDashboard() {
         setUnreadByBooking((prev) => (prev[id] ? { ...prev, [id]: 0 } : prev));
     }, []);
 
+    // The docked conversation reports which booking it has read
+    useEffect(() => {
+        const onRead = (e) => markChatRead(e.detail?.bookingId);
+        window.addEventListener(CHAT_READ_EVENT, onRead);
+        return () => window.removeEventListener(CHAT_READ_EVENT, onRead);
+    }, [markChatRead]);
+
     const fetchUnreadMessages = async () => {
         if (!token) return;
         try {
@@ -253,7 +257,11 @@ function CustomerDashboard() {
         }
     };
 
+    // Only the newest services request may update the list (older responses can arrive late)
+    const servicesRequestRef = useRef(0);
+
     const fetchServices = async () => {
+        const requestId = ++servicesRequestRef.current;
         setServicesLoading(true);
         try {
             let url = `${API_BASE_URL}/api/services?`;
@@ -273,13 +281,14 @@ function CustomerDashboard() {
             if (sortBy) url += `sort=${sortBy}&`;
             const res = await fetch(url);
             const data = await res.json();
+            if (requestId !== servicesRequestRef.current) return;
             if (data.success) {
                 setServices(data.services || []);
             }
         } catch (err) {
             console.error("Error loading services:", err);
         } finally {
-            setServicesLoading(false);
+            if (requestId === servicesRequestRef.current) setServicesLoading(false);
         }
     };
 
@@ -379,59 +388,36 @@ function CustomerDashboard() {
         setPortfolioModalOpen(true);
     };
 
-    const handleLogout = () => {
-        logoutUser();
-        navigate("/login");
-    };
 
-    const handleSaveProfile = async (e) => {
-        e.preventDefault();
-        setProfileError("");
-        setProfileSuccess("");
-        setProfileLoading(true);
 
-        try {
-            const response = await fetch(`${API_BASE_URL}/api/users/profile`, {
-                method: "PUT",
-                headers: {
-                    "Content-Type": "application/json",
-                    Authorization: `Bearer ${token}`
-                },
-                body: JSON.stringify({
-                    userId: user?.id,
-                    name: profileName,
-                    phone: profilePhone,
-                    address: profileAddress,
-                    city: profileCity.trim(),
-                    state: profileState.trim(),
-                    pincode: profilePincode.trim(),
-                    country: profileCountry.trim()
-                })
-            });
-
-            const data = await response.json();
-            if (!response.ok || !data.success) {
-                throw new Error(data.message || "Failed to update profile.");
-            }
-
-            updateUser(data.user);
-            if (profileCity.trim()) {
-                setSelectedLocationCity(profileCity.trim());
-                localStorage.setItem("skillnest_customer_city", profileCity.trim());
-            }
-            setProfileSuccess("Profile updated successfully!");
-            setTimeout(() => {
-                setShowProfileModal(false);
-                setProfileSuccess("");
-            }, 1200);
-        } catch (err) {
-            setProfileError(err.message || "An unexpected error occurred.");
-        } finally {
-            setProfileLoading(false);
-        }
-    };
+    // "Post a request" shortcut in the menu and in insights: /dashboard/requests?new=1
+    const newRequestParam = searchParams.get("new");
+    useEffect(() => {
+        if (!newRequestParam) return;
+        setShowCustomRequestModal(true);
+        setSearchParams({}, { replace: true });
+    }, [newRequestParam, setSearchParams]);
 
     // Open Book Now modal
+    // Arriving from a service details page: /dashboard?book=<service id>
+    const bookParam = searchParams.get("book");
+    useEffect(() => {
+        if (!bookParam) return;
+        let active = true;
+        fetch(`${API_BASE_URL}/api/services/${bookParam}`)
+            .then((res) => res.json())
+            .then((data) => {
+                if (active && data.success && data.service) handleOpenBookModal(data.service);
+            })
+            .catch(() => {})
+            .finally(() => {
+                if (active) setSearchParams({}, { replace: true });
+            });
+        return () => {
+            active = false;
+        };
+    }, [bookParam]);
+
     const handleOpenBookModal = (service) => {
         setBookingModalService(service);
         setBookingDate(new Date().toISOString().split("T")[0]);
@@ -547,8 +533,12 @@ function CustomerDashboard() {
     };
 
     // Cancel Booking
-    const handleCancelBooking = async (bookingId) => {
-        if (!window.confirm("Are you sure you want to cancel this booking?")) return;
+    const handleCancelBooking = async (bk) => {
+        const bookingId = bk.booking_id;
+        const question = (bk.status || "").toLowerCase() === "confirmed"
+            ? "Cancel this paid booking? You'll get a full refund to your original payment method."
+            : "Are you sure you want to cancel this booking?";
+        if (!window.confirm(question)) return;
 
         try {
             const response = await fetch(`${API_BASE_URL}/api/bookings/${bookingId}/status`, {
@@ -563,6 +553,8 @@ function CustomerDashboard() {
             const data = await response.json();
             if (data.success) {
                 fetchCustomerBookings();
+                fetchCustomerPayments();
+                window.dispatchEvent(new CustomEvent("skillnest_refresh_notifications"));
             } else {
                 alert(data.message || "Failed to cancel booking.");
             }
@@ -580,23 +572,52 @@ function CustomerDashboard() {
 
     const todayDateStr = new Date().toISOString().split("T")[0];
 
+    // Overview figures
+    const activeBookings = bookings.filter((b) => ["pending", "accepted", "confirmed"].includes(b.status));
+    const upcomingBookings = activeBookings
+        .filter((b) => b.booking_date >= todayDateStr)
+        .sort((a, b) => `${a.booking_date} ${a.booking_time}`.localeCompare(`${b.booking_date} ${b.booking_time}`))
+        .slice(0, 4);
+    const totalSpent = Object.values(paymentsMap)
+        .filter((p) => p.payment_status === "success")
+        .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const awaitingPayment = bookings.filter((b) => b.status === "accepted" && paymentsMap[b.booking_id]?.payment_status !== "success").length;
+    const toReview = bookings.filter((b) => b.status === "completed" && !b.review).length;
+
+    const totalUnreadMessages = Object.values(unreadByBooking).reduce((sum, n) => sum + n, 0);
+    const insights = customerInsights({ user, bookings, paymentsMap, requests: myCustomRequests, unread: totalUnreadMessages });
+    // Live counts for the shared sidebar (the items themselves come from navConfig)
+    const sidebarBadges = {
+        bookings: {
+            badge: totalUnreadMessages > 0 ? totalUnreadMessages : bookings.length || null,
+            badgeTone: totalUnreadMessages > 0 ? "danger" : "primary"
+        },
+        requests: { badge: myCustomRequests.length || null }
+    };
+
     return (
         <div className="dashboard-page">
+            <AppShell badges={sidebarBadges}>
 
             {/* NAVBAR */}
             <AppHeader
                 homeTo="/dashboard"
+                title={viewTitle("CUSTOMER", activeView)}
                 search={
                     <div className="dashboard-search">
-                        <span>⌕</span>
+                        <span aria-hidden="true"><Icon name="Search" /></span>
                         <input
-                            type="text"
-                            placeholder="Search for services or skills..."
+                            type="search"
+                            aria-label="Search services"
+                            placeholder="Search services, skills or categories..."
                             value={searchQuery}
                             onChange={(e) => handleSearchChange(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === "Escape") setSearchQuery(""); }}
                         />
                         {searchQuery && (
                             <button
+                                type="button"
+                                aria-label="Clear search"
                                 onClick={() => setSearchQuery("")}
                                 style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-3)", marginRight: "10px" }}
                             >
@@ -605,24 +626,13 @@ function CustomerDashboard() {
                         )}
                     </div>
                 }
-            >
-                <ModeSwitcher />
-                <NotificationBell />
-                <ProfileChip
-                    name={user?.name || "Customer"}
-                    subtitle={user?.isProfileBuilt ? "Customer" : "Build Profile"}
-                    fallbackInitial="C"
-                    onClick={() => setShowProfileModal(true)}
-                    title="Click to view or edit your profile"
-                />
-                <button onClick={handleLogout} className="sn-btn sn-btn-secondary">
-                    Sign out
-                </button>
-            </AppHeader>
+            />
 
             {/* DASHBOARD CONTENT */}
             <PageContainer>
 
+                {activeView === "overview" && (
+                <>
                 {/* HERO BANNER */}
                 <section className="sn-page-head">
                     <div>
@@ -637,22 +647,56 @@ function CustomerDashboard() {
                 </section>
 
                 <StatGrid>
-                    <StatCard icon="LayoutGrid" label="Live services" value={services.length} />
-                    <StatCard icon="Calendar" label="Active bookings" value={bookings.filter(b => b.status === "pending" || b.status === "accepted").length} />
-                    <StatCard icon="CircleCheck" label="Completed tasks" value={bookings.filter(b => b.status === "completed").length} />
+                    <StatCard icon="Calendar" label="Active bookings" value={activeBookings.length} hint="Pending, accepted & confirmed" />
+                    <StatCard icon="CircleCheck" label="Completed" value={bookings.filter(b => b.status === "completed").length} hint={`${bookings.filter(b => b.status === "completed" && !b.review).length} waiting for your review`} />
+                    <StatCard icon="Wallet" label="Total spent" value={`₹${totalSpent.toLocaleString("en-IN")}`} hint="Paid bookings" />
+                    <StatCard icon="Megaphone" label="Custom requests" value={myCustomRequests.length} hint="Posted by you" />
                 </StatGrid>
 
-                <nav className="sn-tabs" aria-label="Dashboard sections">
-                    {[
-                        ["explore", "Explore services"],
-                        ["bookings", `My bookings${bookings.length ? ` (${bookings.length})` : ""}`],
-                        ["requests", `My requests${myCustomRequests.length ? ` (${myCustomRequests.length})` : ""}`],
-                    ].map(([id, label]) => (
-                        <button key={id} type="button" onClick={() => setActiveView(id)} className={`sn-tab${activeView === id ? " is-active" : ""}`}>
-                            {label}
-                        </button>
-                    ))}
-                </nav>
+                <InsightsPanel insights={insights} />
+
+                <div className="sn-admin-grid">
+                    <section className="sn-panel">
+                        <h3>Upcoming bookings</h3>
+                        {upcomingBookings.length === 0 ? (
+                            <p className="sn-muted">Nothing scheduled. Find a service to book your next appointment.</p>
+                        ) : (
+                            <ul className="sn-list">
+                                {upcomingBookings.map((b) => (
+                                    <li key={b.booking_id}>
+                                        <div>
+                                            <strong>{b.services?.service_name || "Service"}</strong>
+                                            <span>{b.booking_date} · {String(b.booking_time || "").slice(0, 5)} · {b.provider?.full_name || "Provider"}</span>
+                                        </div>
+                                        <span className={`sn-badge sn-badge--${b.status === "pending" ? "warning" : b.status === "accepted" ? "info" : "violet"}`}>{b.status}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                        <Link to="/dashboard/bookings" className="sn-btn sn-btn-secondary" style={{ marginTop: 12 }}>All bookings</Link>
+                    </section>
+
+                    <section className="sn-panel">
+                        <h3>Things to do</h3>
+                        <ul className="sn-todo">
+                            <li>
+                                <span><strong>{awaitingPayment}</strong> accepted booking{awaitingPayment === 1 ? "" : "s"} waiting for payment</span>
+                                <Link to="/dashboard/bookings" className="sn-btn sn-btn-secondary">Pay</Link>
+                            </li>
+                            <li>
+                                <span><strong>{toReview}</strong> completed booking{toReview === 1 ? "" : "s"} to review</span>
+                                <Link to="/dashboard/bookings" className="sn-btn sn-btn-secondary">Review</Link>
+                            </li>
+                            <li>
+                                <span>Looking for something new?</span>
+                                <Link to="/dashboard" className="sn-btn sn-btn-secondary">Explore</Link>
+                            </li>
+                        </ul>
+                    </section>
+                </div>
+                </>
+                )}
+
 
 
 
@@ -669,11 +713,17 @@ function CustomerDashboard() {
                         </div>
                         {selectedCategory && (
                             <button
-                                className="view-all-button"
+                                type="button"
+                                className="sn-clear-chip"
                                 onClick={() => setSelectedCategory(null)}
-                                style={{ background: "var(--primary)", color: "var(--on-primary)" }}
+                                title="Remove the category filter and show every service"
                             >
-                                Clear Filter (Show All)
+                                <span className="sn-clear-chip-label">
+                                    {categories.find((c) => c.category_id === selectedCategory)?.category_name || "Category"}
+                                </span>
+                                <span className="sn-clear-chip-sep" aria-hidden="true" />
+                                Show all
+                                <span className="sn-clear-chip-x" aria-hidden="true">✕</span>
                             </button>
                         )}
                     </div>
@@ -764,19 +814,12 @@ function CustomerDashboard() {
                                         setSelectedLocationCity("");
                                         localStorage.removeItem("skillnest_customer_city");
                                     }}
-                                    style={{
-                                        padding: "6px 12px",
-                                        background: "var(--surface)",
-                                        border: "1px solid var(--border)",
-                                        borderRadius: "8px",
-                                        color: "var(--text-2)",
-                                        fontSize: "12px",
-                                        fontWeight: "600",
-                                        cursor: "pointer"
-                                    }}
+                                    type="button"
+                                    className="sn-clear-chip"
                                     title="Clear city filter and show services nationwide"
                                 >
-                                    ✕ Clear Filter
+                                    Clear filter
+                                    <span className="sn-clear-chip-x" aria-hidden="true">✕</span>
                                 </button>
                             )}
                             <button
@@ -889,42 +932,19 @@ function CustomerDashboard() {
                         <div className="service-grid">
                             {services.map((srv) => (
                                 <div className="service-card" key={srv.service_id}>
-                                    <div
-                                        className="service-image"
-                                        style={{
-                                            backgroundImage: srv.image_url ? `url(${srv.image_url})` : "none",
-                                            backgroundColor: "var(--surface-2)",
-                                            backgroundSize: "cover",
-                                            backgroundPosition: "center",
-                                            height: "170px",
-                                            position: "relative",
-                                            borderRadius: "16px 16px 0 0",
-                                            display: "flex",
-                                            alignItems: "center",
-                                            justifyContent: "center"
-                                        }}
-                                    >
-                                        {!srv.image_url && (
-                                            <div style={{ textAlign: "center", color: "var(--text-2)" }}>
-                                                <span style={{ fontSize: "42px" }}><Icon name={getCategoryIcon(srv.service_categories?.category_name)} /></span>
-                                                <div style={{ fontSize: "11px", fontWeight: "700", marginTop: "4px" }}>
-                                                    {srv.service_categories?.category_name || "Professional Service"}
-                                                </div>
-                                            </div>
-                                        )}
-                                        <div style={{
-                                            position: "absolute",
-                                            top: "12px",
-                                            left: "12px",
-                                            background: "color-mix(in srgb, var(--surface) 92%, transparent)",
-                                            padding: "4px 10px",
-                                            borderRadius: "20px",
-                                            fontSize: "12px",
-                                            fontWeight: "700",
-                                            color: "var(--text-2)"
-                                        }}>
+                                    <div className="service-media">
+                                        <img
+                                            src={getServicePhoto(srv)}
+                                            alt={srv.service_name}
+                                            loading="lazy"
+                                            onError={(e) => handleServicePhotoError(e, srv)}
+                                        />
+                                        <span className="service-media-chip">
                                             <Icon name="Timer" /> {srv.duration_minutes || 60} mins
-                                        </div>
+                                        </span>
+                                        <span className="service-media-avatar" title={srv.provider?.full_name || "SkillNest Partner"} aria-hidden="true">
+                                            {getInitial(srv.provider?.full_name, "S")}
+                                        </span>
                                     </div>
 
                                     <div className="service-card-body">
@@ -941,11 +961,11 @@ function CustomerDashboard() {
                                                 fontSize: "11px",
                                                 fontWeight: "700"
                                             }}>
-                                                {srv.provider?.is_verified ? "✓ Identity Verified" : "SkillNest Pro"}
+                                                {srv.provider?.is_verified ? "✓ Identity Verified" : "Verification pending"}
                                             </span>
                                         </div>
 
-                                        <h3>{srv.service_name}</h3>
+                                        <h3><Link to={`/services/${srv.service_id}`} className="service-title-link">{srv.service_name}</Link></h3>
                                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", margin: "4px 0" }}>
                                             <p className="provider-name" style={{ margin: 0 }}>
                                                 by {srv.provider?.full_name || "SkillNest Partner"}
@@ -985,7 +1005,7 @@ function CustomerDashboard() {
 
                                         <div className="service-rating" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "4px" }}>
                                             <span title={srv.review_count ? `${srv.review_count} review${srv.review_count === 1 ? "" : "s"}` : "No reviews yet"}>
-                                                {srv.review_count ? <>★ {srv.avg_rating} <span style={{ color: "var(--text-3)", fontWeight: "500" }}>({srv.review_count})</span></> : <span style={{ color: "var(--text-3)" }}>☆ New</span>}
+                                                {srv.review_count ? <><span className="sn-star">★</span> {srv.avg_rating} <span style={{ color: "var(--text-3)", fontWeight: "500" }}>({srv.review_count})</span></> : <span style={{ color: "var(--text-3)" }}>☆ New</span>}
                                             </span>
                                             <span style={{ fontSize: "12px", color: "var(--text-3)", display: "inline-flex", alignItems: "center", gap: "4px" }} title="Service Coverage Area">
                                                 <Icon name="MapPin" /> {srv.service_areas_text || srv.location || "Local Service Area"}
@@ -1002,7 +1022,7 @@ function CustomerDashboard() {
                                         ))}
 
                                         <div className="service-bottom">
-                                            <strong>₹{srv.price}</strong>
+                                            <span className="service-price">Price: <strong>₹{srv.price}</strong></span>
                                             <button
                                                 onClick={() => handleOpenBookModal(srv)}
                                                 style={{
@@ -1270,7 +1290,7 @@ function CustomerDashboard() {
 
                     {/* Booking Tabs */}
                     <div style={{ display: "flex", gap: "10px", marginBottom: "20px", flexWrap: "wrap" }}>
-                        {["all", "pending", "accepted", "completed", "cancelled"].map((tab) => (
+                        {["all", "pending", "accepted", "confirmed", "completed", "cancelled", "rejected"].map((tab) => (
                             <button
                                 key={tab}
                                 onClick={() => setBookingFilterTab(tab)}
@@ -1315,8 +1335,10 @@ function CustomerDashboard() {
                                 const status = (bk.status || "pending").toLowerCase();
                                 const isPending = status === "pending";
                                 const isAccepted = status === "accepted";
+                                const isConfirmed = status === "confirmed";
                                 const isCompleted = status === "completed";
-                                const isCancelled = status === "cancelled";
+                                // Declined bookings end the same way as cancelled ones
+                                const isCancelled = status === "cancelled" || status === "rejected";
 
                                 return (
                                     <div
@@ -1411,14 +1433,14 @@ function CustomerDashboard() {
                                                         textTransform: "uppercase",
                                                         background:
                                                             isPending ? "var(--accent-soft)" :
-                                                            isAccepted ? "var(--info-bg)" :
+                                                            isAccepted || isConfirmed ? "var(--info-bg)" :
                                                             isCompleted ? "var(--success-bg)" : "var(--danger-bg)",
                                                         color:
                                                             isPending ? "var(--text-2)" :
-                                                            isAccepted ? "var(--info)" :
+                                                            isAccepted || isConfirmed ? "var(--info)" :
                                                             isCompleted ? "var(--success)" : "var(--danger)"
                                                     }}>
-                                                        {status}
+                                                        {status === "rejected" ? "declined" : status}
                                                     </span>
 
                                                     {/* Member 4: Payment Status Indicator */}
@@ -1426,6 +1448,9 @@ function CustomerDashboard() {
                                                         const p = paymentsMap[bk.booking_id];
                                                         const isPaid = p && p.payment_status === "success";
                                                         const isFailed = p && p.payment_status === "failed";
+                                                        const isRefunded = p && p.payment_status === "refunded";
+                                                        // Nothing to pay before the provider accepts, or after a decline without payment
+                                                        if (!p && (isPending || isCancelled)) return null;
                                                         return (
                                                             <span style={{
                                                                 padding: "4px 10px",
@@ -1437,7 +1462,7 @@ function CustomerDashboard() {
                                                                 color: isPaid ? "var(--success)" : isFailed ? "var(--danger)" : "var(--text-2)",
                                                                 border: isPaid ? "1px solid var(--success-border)" : "1px solid var(--border)"
                                                             }}>
-                                                                {isPaid ? "✓ Paid" : isFailed ? "✕ Pay Failed" : "Unpaid"}
+                                                                {isPaid ? "✓ Paid" : isRefunded ? "↺ Refunded" : isFailed ? "✕ Pay Failed" : "Unpaid"}
                                                             </span>
                                                         );
                                                     })()}
@@ -1449,7 +1474,8 @@ function CustomerDashboard() {
                                                 {(() => {
                                                     const p = paymentsMap[bk.booking_id];
                                                     const isPaid = p && p.payment_status === "success";
-                                                    if (!isPaid && !isCancelled && bk.requote_status !== "pending_customer") {
+                                                    const hasReceipt = p && ["success", "refunded"].includes(p.payment_status);
+                                                    if (isAccepted && !isPaid && bk.requote_status !== "pending_customer") {
                                                         return (
                                                             <button
                                                                 onClick={() => setPaymentModalBooking(bk)}
@@ -1469,7 +1495,7 @@ function CustomerDashboard() {
                                                             </button>
                                                         );
                                                     }
-                                                    if (isPaid) {
+                                                    if (hasReceipt) {
                                                         return (
                                                             <button
                                                                 onClick={() => navigate(`/payment/${bk.booking_id}`)}
@@ -1493,7 +1519,7 @@ function CustomerDashboard() {
 
                                                 {!isCancelled && (
                                                     <button
-                                                        onClick={() => setChatBooking(bk)}
+                                                        onClick={() => openChat(bk, (bk.provider?.full_name || "Your provider"))}
                                                         style={{
                                                             position: "relative",
                                                             padding: "8px 12px",
@@ -1551,9 +1577,9 @@ function CustomerDashboard() {
                                                     Details
                                                 </button>
 
-                                                {(isPending || isAccepted) && (
+                                                {(isPending || isAccepted || isConfirmed) && (
                                                     <button
-                                                        onClick={() => handleCancelBooking(bk.booking_id)}
+                                                        onClick={() => handleCancelBooking(bk)}
                                                         style={{
                                                             padding: "8px 14px",
                                                             background: "var(--danger-bg)",
@@ -1587,6 +1613,7 @@ function CustomerDashboard() {
                 <span>SkillNest Customer Portal · Trusted Local Services</span>
                 <span>© 2026 SkillNest</span>
             </footer>
+            </AppShell>
 
             {/* ================================
                 MEMBER 3: BOOK NOW MODAL
@@ -1650,7 +1677,7 @@ function CustomerDashboard() {
                             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
                                 <span style={{ fontSize: "13px", color: "var(--text-2)" }}>Provider:</span>
                                 <strong style={{ fontSize: "13px", color: "var(--text)" }}>
-                                    {bookingModalService.provider?.full_name || "SkillNest Pro"}
+                                    {bookingModalService.provider?.full_name || "SkillNest Partner"}
                                 </strong>
                             </div>
                             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
@@ -2055,251 +2082,6 @@ function CustomerDashboard() {
                 </div>
             )}
 
-            {/* ================================
-                PROFILE MODAL
-            ================================ */}
-            {showProfileModal && (
-                <div style={{
-                    position: "fixed",
-                    top: 0,
-                    left: 0,
-                    width: "100vw",
-                    height: "100vh",
-                    background: "rgba(0, 0, 0, 0.55)",
-                    backdropFilter: "blur(6px)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    zIndex: 9999,
-                    padding: "20px"
-                }}>
-                    <div style={{
-                        background: "var(--surface)",
-                        borderRadius: "16px",
-                        padding: "30px",
-                        maxWidth: "460px",
-                        width: "100%",
-                        boxShadow: "0 20px 40px rgba(0, 0, 0, 0.15)",
-                        border: "1px solid var(--border)",
-                        position: "relative"
-                    }}>
-                        <button
-                            type="button"
-                            onClick={() => setShowProfileModal(false)}
-                            style={{
-                                position: "absolute",
-                                top: "18px",
-                                right: "18px",
-                                background: "none",
-                                border: "none",
-                                fontSize: "18px",
-                                cursor: "pointer",
-                                color: "var(--text-3)"
-                            }}
-                        >
-                            ✕
-                        </button>
-
-                        <div style={{ marginBottom: "20px" }}>
-                            <span style={{ fontSize: "11px", fontWeight: "700", color: "var(--accent-text)", textTransform: "uppercase" }}>
-                                User Profile
-                            </span>
-                            <h2 style={{ margin: "4px 0 0 0", color: "var(--text)" }}>
-                                {user?.isProfileBuilt ? "Edit Your Profile" : "Build Your Profile"}
-                            </h2>
-                        </div>
-
-                        {profileError && (
-                            <div style={{
-                                padding: "10px 14px",
-                                background: "var(--danger-bg)",
-                                border: "1px solid var(--danger-border)",
-                                borderRadius: "8px",
-                                color: "var(--danger)",
-                                fontSize: "13px",
-                                marginBottom: "16px"
-                            }}>
-                                {profileError}
-                            </div>
-                        )}
-
-                        {profileSuccess && (
-                            <div style={{
-                                padding: "10px 14px",
-                                background: "var(--success-bg)",
-                                border: "1px solid var(--success-border)",
-                                borderRadius: "8px",
-                                color: "var(--success)",
-                                fontSize: "13px",
-                                marginBottom: "16px",
-                                fontWeight: "700"
-                            }}>
-                                ✓ {profileSuccess}
-                            </div>
-                        )}
-
-                        <form onSubmit={handleSaveProfile}>
-                            <div style={{ marginBottom: "14px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
-                                    Full Name
-                                </label>
-                                <input
-                                    type="text"
-                                    value={profileName}
-                                    onChange={(e) => setProfileName(e.target.value)}
-                                    style={{
-                                        width: "100%",
-                                        padding: "10px 14px",
-                                        borderRadius: "10px",
-                                        border: "1px solid var(--border)",
-                                        fontSize: "14px",
-                                        outline: "none"
-                                    }}
-                                />
-                            </div>
-
-                            <div style={{ marginBottom: "14px" }}>
-                                <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
-                                    Phone Number
-                                </label>
-                                <input
-                                    type="tel"
-                                    value={profilePhone}
-                                    onChange={(e) => setProfilePhone(e.target.value)}
-                                    placeholder="+91 98765 43210"
-                                    style={{
-                                        width: "100%",
-                                        padding: "10px 14px",
-                                        borderRadius: "10px",
-                                        border: "1px solid var(--border)",
-                                        fontSize: "14px",
-                                        outline: "none"
-                                    }}
-                                />
-                            </div>
-
-                            <div style={{ padding: "14px", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "12px", marginBottom: "20px" }}>
-                                <div style={{ fontSize: "12px", fontWeight: "700", color: "var(--text-2)", marginBottom: "10px", textTransform: "uppercase" }}>
-                                    <Icon name="MapPin" /> Default Delivery Location
-                                </div>
-
-                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "10px" }}>
-                                    <div>
-                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
-                                            City
-                                        </label>
-                                        <input
-                                            type="text"
-                                            placeholder="e.g. Kottayam, Bengaluru"
-                                            value={profileCity}
-                                            onChange={(e) => setProfileCity(e.target.value)}
-                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
-                                        />
-                                    </div>
-                                    <div>
-                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
-                                            State
-                                        </label>
-                                        <input
-                                            type="text"
-                                            placeholder="e.g. Kerala, Karnataka"
-                                            value={profileState}
-                                            onChange={(e) => setProfileState(e.target.value)}
-                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
-                                        />
-                                    </div>
-                                </div>
-
-                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "10px" }}>
-                                    <div>
-                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
-                                            PIN Code
-                                        </label>
-                                        <input
-                                            type="text"
-                                            placeholder="e.g. 686001"
-                                            value={profilePincode}
-                                            onChange={(e) => setProfilePincode(e.target.value)}
-                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
-                                        />
-                                    </div>
-                                    <div>
-                                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
-                                            Country
-                                        </label>
-                                        <input
-                                            type="text"
-                                            placeholder="India"
-                                            value={profileCountry}
-                                            onChange={(e) => setProfileCountry(e.target.value)}
-                                            style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)" }}
-                                        />
-                                    </div>
-                                </div>
-
-                                <div>
-                                    <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "var(--text)", marginBottom: "4px" }}>
-                                        Street Address / House Details
-                                    </label>
-                                    <textarea
-                                        rows="2"
-                                        value={profileAddress}
-                                        onChange={(e) => setProfileAddress(e.target.value)}
-                                        placeholder="Flat 4B, Baker Hills, Collectorate P.O..."
-                                        style={{ width: "100%", padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--border)", fontSize: "13px", background: "var(--surface)", resize: "vertical" }}
-                                    />
-                                </div>
-                            </div>
-
-                            <div style={{ display: "flex", gap: "12px" }}>
-                                <button
-                                    type="button"
-                                    onClick={() => setShowProfileModal(false)}
-                                    style={{
-                                        flex: 1,
-                                        padding: "12px",
-                                        borderRadius: "10px",
-                                        border: "1px solid var(--border)",
-                                        background: "var(--surface)",
-                                        color: "var(--text-2)",
-                                        fontWeight: "700",
-                                        cursor: "pointer"
-                                    }}
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={profileLoading}
-                                    style={{
-                                        flex: 2,
-                                        padding: "12px",
-                                        borderRadius: "10px",
-                                        border: "none",
-                                        background: "var(--primary)",
-                                        color: "var(--on-primary)",
-                                        fontWeight: "700",
-                                        cursor: profileLoading ? "not-allowed" : "pointer"
-                                    }}
-                                >
-                                    {profileLoading ? "Saving..." : "Save Profile"}
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
-
-            {/* Booking conversation with the provider */}
-            {chatBooking && (
-                <BookingChatModal
-                    booking={chatBooking}
-                    otherPartyName={chatBooking.provider?.full_name || "Your provider"}
-                    token={token}
-                    onClose={() => setChatBooking(null)}
-                    onMessagesRead={markChatRead}
-                />
-            )}
 
             {/* Review a completed booking */}
             {reviewBooking && (
@@ -2509,18 +2291,11 @@ function CustomerDashboard() {
                                     localStorage.removeItem("skillnest_customer_city");
                                     setShowLocationModal(false);
                                 }}
-                                style={{
-                                    background: "var(--info-bg)",
-                                    border: "1px solid var(--info-border)",
-                                    padding: "6px 14px",
-                                    borderRadius: "8px",
-                                    color: "var(--text-2)",
-                                    fontSize: "12px",
-                                    fontWeight: "600",
-                                    cursor: "pointer"
-                                }}
+                                type="button"
+                                className="sn-clear-chip"
                             >
-                                Clear (Show All)
+                                Show all
+                                <span className="sn-clear-chip-x" aria-hidden="true">✕</span>
                             </button>
                         </div>
                     </div>

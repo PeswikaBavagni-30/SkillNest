@@ -13,13 +13,13 @@ if (!fs.existsSync(PRIVATE_DOCS_DIR)) {
 
 async function findByUserId(userId) {
   const { data, error } = await supabase.from(TABLE).select("*").eq("user_id", userId).maybeSingle();
-  if (error) throw new Error(`Failed to load verification: ${error.message}`);
+  if (error) throw new Error("Failed to load verification.", { cause: error });
   return data;
 }
 
 async function saveRecord(record) {
   const { data, error } = await supabase.from(TABLE).upsert(record, { onConflict: "user_id" }).select().single();
-  if (error) throw new Error(`Failed to save verification: ${error.message}`);
+  if (error) throw new Error("Failed to save verification.", { cause: error });
   return data;
 }
 
@@ -155,7 +155,7 @@ class VerificationService {
    */
   async getVerificationById(verificationId) {
     const { data: byId, error } = await supabase.from(TABLE).select("*").eq("id", verificationId).maybeSingle();
-    if (error) throw new Error(`Failed to load verification: ${error.message}`);
+    if (error) throw new Error("Failed to load verification.", { cause: error });
     if (byId) return byId;
 
     // user_id is a UUID column, so only query it with UUID-shaped input
@@ -358,7 +358,7 @@ class VerificationService {
    */
   async getAllVerifications() {
     const { data, error } = await supabase.from(TABLE).select("*").order("created_at", { ascending: false });
-    if (error) throw new Error(`Failed to load verifications: ${error.message}`);
+    if (error) throw new Error("Failed to load verifications.", { cause: error });
     return data || [];
   }
 }

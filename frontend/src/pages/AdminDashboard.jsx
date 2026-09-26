@@ -1,16 +1,21 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { API_BASE_URL } from "../config";
-import AppHeader, { PageContainer } from "../components/layout/AppHeader";
-import StatCard, { StatGrid } from "../components/ui/StatCard";
+import AppHeader, { AppShell, PageContainer } from "../components/layout/AppHeader";
+import { resolveView, viewPath, viewTitle } from "../components/layout/navConfig";
+import AdminOverview from "../components/admin/AdminOverview";
+import AdminBookings from "../components/admin/AdminBookings";
+import AdminCategories from "../components/admin/AdminCategories";
+import AdminReviews from "../components/admin/AdminReviews";
+import { adminRequest } from "../components/admin/adminApi";
 import { getInitial } from "../utils/initial";
 import "./Dashboard.css";
 import Icon from "../components/ui/Icon";
 
 function AdminDashboard() {
     const navigate = useNavigate();
-    const { token, logoutUser } = useAuth();
+    const { token } = useAuth();
 
     const [users, setUsers] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -20,7 +25,9 @@ function AdminDashboard() {
     const [actionError, setActionError] = useState("");
 
     // Major Features Tabs: users, kyc, requests
-    const [viewMode, setViewMode] = useState("users"); // "users" | "kyc" | "requests"
+    const { view: viewParam } = useParams();
+    const viewMode = resolveView("ADMIN", viewParam);
+    const setViewMode = (view) => navigate(viewPath("ADMIN", view));
     const [verifications, setVerifications] = useState([]);
     const [verificationsLoading, setVerificationsLoading] = useState(false);
     const [customRequests, setCustomRequests] = useState([]);
@@ -98,32 +105,6 @@ function AdminDashboard() {
         }
     };
 
-    const handleSetMockKyc = async (userId, targetStatus) => {
-        setActionMessage("");
-        setActionError("");
-        try {
-            const res = await fetch(`${API_BASE_URL}/api/verification/mock-result`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    Authorization: `Bearer ${token}`
-                },
-                body: JSON.stringify({ userId, status: targetStatus })
-            });
-            const data = await res.json();
-            if (data.success) {
-                setActionMessage(`Provider verification set to ${targetStatus}`);
-                fetchVerifications();
-                fetchUsers();
-                setTimeout(() => setActionMessage(""), 3500);
-            } else {
-                setActionError(data.message || "Action failed.");
-            }
-        } catch (err) {
-            setActionError("Network error updating verification.");
-        }
-    };
-
     // FEATURE 2: Open Provider Verification Details
     const handleOpenProviderDetails = (verification) => {
         setSelectedVerification(verification);
@@ -189,7 +170,7 @@ function AdminDashboard() {
             } else {
                 setActionError(data.message || "Failed to approve verification.");
             }
-        } catch (err) {
+        } catch {
             setActionError("Network error approving verification.");
         }
     };
@@ -221,7 +202,7 @@ function AdminDashboard() {
             } else {
                 setActionError(data.message || "Failed to reject verification.");
             }
-        } catch (err) {
+        } catch {
             setActionError("Network error rejecting verification.");
         }
     };
@@ -291,15 +272,32 @@ function AdminDashboard() {
             } else {
                 setActionError(data.message || "Failed to delete user.");
             }
-        } catch (err) {
+        } catch {
             setActionError("Error deleting user.");
         }
     };
 
-    const handleLogout = () => {
-        logoutUser();
-        navigate("/login");
+    const handleToggleSuspend = async (u) => {
+        const suspending = u.account_status !== "suspended";
+        let reason = "";
+        if (suspending) {
+            reason = window.prompt(`Suspend ${u.full_name || u.email}? They will be signed out and can't sign in until reactivated.\n\nReason:`, "");
+            if (reason === null) return;
+        }
+        setActionError("");
+        try {
+            const data = await adminRequest(token, `/api/admin/users/${u.user_id}/status`, {
+                method: "PATCH",
+                body: { status: suspending ? "suspended" : "active", reason }
+            });
+            setActionMessage(data.message);
+            fetchUsers();
+            setTimeout(() => setActionMessage(""), 3000);
+        } catch (err) {
+            setActionError(err.message);
+        }
     };
+
 
     // Filter calculations
     const pendingProviders = users.filter((u) => u.role === "provider" && !u.is_verified);
@@ -323,33 +321,27 @@ function AdminDashboard() {
         return true;
     });
 
+    // Live counts for the shared sidebar (the items themselves come from navConfig)
+    const sidebarBadges = {
+        users: { badge: users.length || null },
+        kyc: { badge: pendingProviders.length || null, badgeTone: pendingProviders.length ? "warning" : undefined },
+        requests: { badge: customRequests.length || null }
+    };
+    const openSection = (id) => setViewMode(id);
+
     return (
         <div className="dashboard-page">
+            <AppShell badges={sidebarBadges}>
 
-            <AppHeader homeTo="/admin-dashboard" label="Admin">
-                <span className="sn-pill">
-                    <span className="sn-dot" />
-                    Super Admin
-                </span>
-                <button onClick={handleLogout} className="sn-btn sn-btn-secondary">
-                    Sign out
+            <AppHeader homeTo="/admin-dashboard" title={viewTitle("ADMIN", viewMode)}>
+                <button type="button" onClick={() => { fetchUsers(); fetchVerifications(); fetchCustomRequests(); }} className="sn-btn sn-btn-secondary" title="Reload data">
+                    ↻ Refresh
                 </button>
             </AppHeader>
 
             {/* MAIN CONTENT */}
             <PageContainer>
 
-                {/* HEADER ROW */}
-                <div className="sn-page-head">
-                    <div>
-                        <span className="sn-eyebrow">Control center & verification hub</span>
-                        <h1>Provider & User Management</h1>
-                    </div>
-
-                    <button onClick={fetchUsers} className="sn-btn sn-btn-secondary">
-                        ↻ Refresh Data
-                    </button>
-                </div>
 
                 {/* NOTIFICATIONS */}
                 {actionMessage && (
@@ -380,50 +372,31 @@ function AdminDashboard() {
                     </div>
                 )}
 
-                {/* 3 MAJOR VIEW SWITCHER TABS */}
-                <div className="sn-tabs">
-                    <button
-                        onClick={() => setViewMode("users")}
-                        className={`sn-tab${viewMode === "users" ? " is-active" : ""}`}
-                    >
-                        <Icon name="Users" /> Platform Users ({users.length})
-                    </button>
-                    <button
-                        onClick={() => {
-                            setViewMode("kyc");
-                            fetchVerifications();
+
+                {viewMode === "overview" && (
+                    <AdminOverview
+                        token={token}
+                        onOpen={openSection}
+                        kyc={{
+                            total: verifications.length,
+                            verified: verifications.filter((v) => v.status === "VERIFIED").length,
+                            pending: verifications.filter((v) => v.status === "PENDING").length,
+                            failed: verifications.filter((v) => v.status === "FAILED").length
                         }}
-                        className={`sn-tab${viewMode === "kyc" ? " is-active" : ""}`}
-                    >
-                        <Icon name="ShieldCheck" /> Provider KYC Submissions ({verifications.length})
-                    </button>
-                    <button
-                        onClick={() => {
-                            setViewMode("requests");
-                            fetchCustomRequests();
+                        requests={{
+                            total: customRequests.length,
+                            open: customRequests.filter((r) => ["open", "responded"].includes((r.status || "").toLowerCase())).length,
+                            accepted: customRequests.filter((r) => r.status === "accepted").length
                         }}
-                        className={`sn-tab${viewMode === "requests" ? " is-active" : ""}`}
-                    >
-                        <Icon name="ClipboardList" /> Custom Service Requests & Proposals ({customRequests.length})
-                    </button>
-                </div>
+                    />
+                )}
+                {viewMode === "bookings" && <AdminBookings token={token} />}
+                {viewMode === "categories" && <AdminCategories token={token} />}
+                {viewMode === "reviews" && <AdminReviews token={token} />}
 
                 {/* VIEW 1: PLATFORM USERS */}
                 {viewMode === "users" && (
                     <>
-                        {/* STATS CARDS */}
-                        <StatGrid>
-                            <StatCard
-                                label="Pending verifications"
-                                value={pendingProviders.length}
-                                hint={pendingProviders.length > 0 ? "Requires admin review" : "All providers verified"}
-                                tone={pendingProviders.length > 0 ? "accent" : "default"}
-                                highlight={pendingProviders.length > 0}
-                            />
-                            <StatCard label="Verified providers" value={verifiedProviders.length} hint="Active service professionals" tone="success" />
-                            <StatCard label="Total customers" value={customers.length} hint="Registered service seekers" />
-                            <StatCard label="Total platform users" value={users.length} hint="Across all accounts" />
-                        </StatGrid>
 
                         {/* TABS & SEARCH */}
                         <div style={{
@@ -733,6 +706,17 @@ function AdminDashboard() {
 
                                                 {u.role !== "admin" && (
                                                     <button
+                                                        type="button"
+                                                        onClick={() => handleToggleSuspend(u)}
+                                                        className={`sn-btn ${u.account_status === "suspended" ? "sn-btn-accent" : "sn-btn-secondary"}`}
+                                                        title={u.account_status === "suspended" ? "Reactivate account" : "Suspend account"}
+                                                    >
+                                                        {u.account_status === "suspended" ? "Reactivate" : "Suspend"}
+                                                    </button>
+                                                )}
+
+                                                {u.role !== "admin" && (
+                                                    <button
                                                         onClick={() => handleDeleteUser(u.user_id)}
                                                         style={{
                                                             padding: "8px 12px",
@@ -760,12 +744,6 @@ function AdminDashboard() {
                 {/* VIEW 2: KYC IDENTITY VERIFICATIONS */}
                 {viewMode === "kyc" && (
                     <div>
-                        <StatGrid>
-                            <StatCard label="Total KYC records" value={verifications.length} tone="info" />
-                            <StatCard label="Verified providers" value={verifications.filter((v) => v.status === "VERIFIED").length} tone="success" />
-                            <StatCard label="Pending verification" value={verifications.filter((v) => v.status === "PENDING").length} tone="accent" />
-                            <StatCard label="Failed / rejected" value={verifications.filter((v) => v.status === "FAILED").length} tone="danger" />
-                        </StatGrid>
 
                         {/* Top action bar for KYC */}
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "10px" }}>
@@ -817,9 +795,8 @@ function AdminDashboard() {
                                             const matchingUser = users.find((u) => u.user_id === v.user_id);
                                             const isVerified = v.status === "VERIFIED";
                                             const isPending = v.status === "PENDING";
-                                            const isFailed = v.status === "FAILED";
                                             const docCount = v.documents ? v.documents.length : 0;
-                                            const providerLocation = matchingUser?.address || "Kottayam, Kerala";
+                                            const providerLocation = matchingUser?.address || "No address on file";
 
                                             return (
                                                 <tr
@@ -890,11 +867,6 @@ function AdminDashboard() {
                 {/* VIEW 3: CUSTOM SERVICE REQUESTS & PROPOSALS */}
                 {viewMode === "requests" && (
                     <div>
-                        <StatGrid>
-                            <StatCard label="Total custom requests" value={customRequests.length} tone="info" />
-                            <StatCard label="Open for quotes" value={customRequests.filter((r) => ["open", "responded"].includes((r.status || "").toLowerCase())).length} tone="info" />
-                            <StatCard label="Accepted & booked" value={customRequests.filter((r) => r.status === "accepted").length} tone="success" />
-                        </StatGrid>
 
                         {customRequestsLoading ? (
                             <div style={{ textAlign: "center", padding: "40px", color: "var(--text-2)" }}>Loading custom requests...</div>
@@ -1010,6 +982,7 @@ function AdminDashboard() {
                     </div>
                 )}
             </PageContainer>
+            </AppShell>
 
             {/* FEATURE 2: PROVIDER DETAILS MODAL */}
             {selectedVerification && (() => {
@@ -1075,7 +1048,7 @@ function AdminDashboard() {
                                     </div>
                                     <div>
                                         <span style={{ color: "var(--text-2)", fontSize: "11px", textTransform: "uppercase", fontWeight: "700" }}>Location</span>
-                                        <div style={{ fontWeight: "700", color: "var(--text)" }}><Icon name="MapPin" /> {provUser?.address || "Kottayam, Kerala"}</div>
+                                        <div style={{ fontWeight: "700", color: "var(--text)" }}><Icon name="MapPin" /> {provUser?.address || "No address on file"}</div>
                                     </div>
                                     <div>
                                         <span style={{ color: "var(--text-2)", fontSize: "11px", textTransform: "uppercase", fontWeight: "700" }}>Email</span>

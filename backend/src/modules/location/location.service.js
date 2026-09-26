@@ -135,7 +135,7 @@ class LocationService {
     };
 
     const { error: saveErr } = await supabase.from("user_locations").upsert(record, { onConflict: "user_id" });
-    if (saveErr) throw new Error(`Failed to save location: ${saveErr.message}`);
+    if (saveErr) throw new Error("Failed to save location.", { cause: saveErr });
 
     // Sync to Supabase users.address for backward compatibility
     try {
@@ -209,7 +209,7 @@ class LocationService {
     };
 
     const { error } = await supabase.from("provider_service_areas").insert(newArea);
-    if (error) throw new Error(`Failed to save service area: ${error.message}`);
+    if (error) throw new Error("Failed to save service area.", { cause: error });
 
     return newArea;
   }

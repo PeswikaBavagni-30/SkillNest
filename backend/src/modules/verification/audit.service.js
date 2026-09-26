@@ -24,7 +24,7 @@ class DocumentAuditService {
     };
 
     const { error } = await supabase.from("document_audit_logs").insert(entry);
-    if (error) throw new Error(`Failed to write audit log: ${error.message}`);
+    if (error) throw new Error("Failed to write audit log.", { cause: error });
 
     return entry;
   }
@@ -37,7 +37,7 @@ class DocumentAuditService {
       .from("document_audit_logs")
       .select("*")
       .order("timestamp", { ascending: false });
-    if (error) throw new Error(`Failed to load audit logs: ${error.message}`);
+    if (error) throw new Error("Failed to load audit logs.", { cause: error });
     return data || [];
   }
 }

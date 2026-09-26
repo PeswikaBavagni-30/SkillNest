@@ -1,6 +1,7 @@
 const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
+const { verifyUploadedFile } = require("./fileSignature");
 
 const UPLOADS_DIR = path.resolve(__dirname, "../../uploads");
 
@@ -23,14 +24,14 @@ const storage = multer.diskStorage({
 
 // File filter for image types
 const fileFilter = (req, file, cb) => {
-  const allowedMimeTypes = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/jpg"];
+  const allowedMimeTypes = ["image/jpeg", "image/png", "image/webp", "image/jpg"];
   const ext = path.extname(file.originalname).toLowerCase();
-  const allowedExtensions = [".jpg", ".jpeg", ".png", ".webp", ".gif"];
+  const allowedExtensions = [".jpg", ".jpeg", ".png", ".webp"];
 
-  if (allowedMimeTypes.includes(file.mimetype) || allowedExtensions.includes(ext)) {
+  if (allowedMimeTypes.includes(file.mimetype) && allowedExtensions.includes(ext)) {
     cb(null, true);
   } else {
-    cb(new Error("Invalid file type. Only JPEG, PNG, WEBP, and GIF images are allowed."));
+    cb(new Error("Invalid file type. Only JPEG, PNG and WEBP images up to 5 MB are allowed."));
   }
 };
 
@@ -63,6 +64,12 @@ const handleImageUpload = (fieldName = "image") => {
         return res.status(400).json({
           success: false,
           message: err.message || "Failed to upload image."
+        });
+      }
+      if (!verifyUploadedFile(req.file, ["jpeg", "png", "webp"])) {
+        return res.status(400).json({
+          success: false,
+          message: "That file isn't a valid JPEG, PNG or WEBP image."
         });
       }
       next();

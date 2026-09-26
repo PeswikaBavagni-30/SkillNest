@@ -34,7 +34,6 @@ const chatWithAI = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "AI assistant service encountered an error. Please try again shortly.",
-      error: err.message
     });
   }
 };

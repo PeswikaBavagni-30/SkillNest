@@ -1,4 +1,4 @@
-import React from "react";
+/* eslint-disable react-refresh/only-export-components -- validation helpers live beside the component that displays them */
 
 /**
  * Password Policy Validator Component (Requirement 1)

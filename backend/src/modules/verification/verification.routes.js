@@ -23,8 +23,8 @@ router.post("/start", startVerification);
 router.get("/status", getVerificationStatus);
 router.post("/upload-document", handleDocumentUpload("document"), uploadDocument);
 
-// Development mock result simulation
-router.post("/mock-result", processMockResult);
+// Admin override of a verification outcome (used by the admin console). Never callable by providers.
+router.post("/mock-result", requireRole(["ADMIN"]), processMockResult);
 
 // Admin overview & verification management
 router.get("/all", requireRole(["ADMIN"]), getAllVerifications);

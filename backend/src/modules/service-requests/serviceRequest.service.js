@@ -12,7 +12,7 @@ const withAliases = (res) => ({
 
 async function findRequest(requestId) {
   const { data, error } = await supabase.from("service_requests").select("*").eq("id", requestId).maybeSingle();
-  if (error) throw new Error(`Failed to load service request: ${error.message}`);
+  if (error) throw new Error("Failed to load service request.", { cause: error });
   return data;
 }
 
@@ -23,7 +23,7 @@ async function listResponses(requestIds) {
     .select("*")
     .in("request_id", requestIds)
     .order("created_at", { ascending: false });
-  if (error) throw new Error(`Failed to load quotes: ${error.message}`);
+  if (error) throw new Error("Failed to load quotes.", { cause: error });
   return (data || []).map(withAliases);
 }
 
@@ -34,7 +34,7 @@ async function updateRequestRow(requestId, fields) {
     .eq("id", requestId)
     .select()
     .single();
-  if (error) throw new Error(`Failed to update service request: ${error.message}`);
+  if (error) throw new Error("Failed to update service request.", { cause: error });
   return data;
 }
 
@@ -99,7 +99,7 @@ class ServiceRequestService {
     };
 
     const { data: saved, error } = await supabase.from("service_requests").insert(newRequest).select().single();
-    if (error) throw new Error(`Failed to create service request: ${error.message}`);
+    if (error) throw new Error("Failed to create service request.", { cause: error });
 
     return saved;
   }
@@ -124,7 +124,7 @@ class ServiceRequestService {
     }
 
     const { data: requests, error } = await query;
-    if (error) throw new Error(`Failed to load service requests: ${error.message}`);
+    if (error) throw new Error("Failed to load service requests.", { cause: error });
     let filtered = requests || [];
 
     // FEATURE 1: Location-Aware Custom Service Requests
@@ -162,7 +162,8 @@ class ServiceRequestService {
         budget_max: req.budget_max || req.budget,
         responses_count: reqResponses.length,
         has_responded: hasProviderResponded,
-        responses: reqResponses
+        // Providers browsing the marketplace see only their own quote, never competitors' prices
+        responses: providerId && !customerId ? reqResponses.filter((r) => r.provider_id === providerId) : reqResponses
       };
     });
   }
@@ -228,7 +229,7 @@ class ServiceRequestService {
 
     // Quotes are removed by the ON DELETE CASCADE on request_responses
     const { error } = await supabase.from("service_requests").delete().eq("id", requestId);
-    if (error) throw new Error(`Failed to delete service request: ${error.message}`);
+    if (error) throw new Error("Failed to delete service request.", { cause: error });
 
     return { success: true };
   }
@@ -280,7 +281,7 @@ class ServiceRequestService {
     };
 
     const { error: saveErr } = await supabase.from("request_responses").upsert(row, { onConflict: "id" });
-    if (saveErr) throw new Error(`Failed to save quote: ${saveErr.message}`);
+    if (saveErr) throw new Error("Failed to save quote.", { cause: saveErr });
     const responsePayload = withAliases(row);
 
     // Mark request as responded
@@ -381,13 +382,7 @@ class ServiceRequestService {
       }
     }
 
-    if (!serviceId) {
-      // Fallback: pick any existing service to satisfy FK constraint if needed
-      const { data: anySrv } = await supabase.from("services").select("service_id").limit(1);
-      serviceId = anySrv && anySrv.length > 0 ? anySrv[0].service_id : null;
-    }
-
-    // Insert into Supabase bookings table
+    // Insert into Supabase bookings table (never against another provider's service)
     let createdBooking = null;
     if (serviceId) {
       const bookingDate = request.preferred_date || request.deadline || new Date(Date.now() + 86400000).toISOString().split("T")[0];
@@ -395,10 +390,11 @@ class ServiceRequestService {
         .from("bookings")
         .insert({
           customer_id: customerId,
+          provider_id: targetResponse.provider_id,
           service_id: serviceId,
           booking_date: bookingDate,
           booking_time: "10:00 AM",
-          address: request.location || "Customer Location",
+          address: request.location || "Address to be confirmed with the customer",
           total_amount: targetResponse.quote_amount,
           status: "accepted" // Automatically accepted upon agreement
         })

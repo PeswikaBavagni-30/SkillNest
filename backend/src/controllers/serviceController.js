@@ -16,7 +16,8 @@ const attachProviderInfo = async (services) => {
 
   const { data: providers } = await supabase
     .from("users")
-    .select("user_id, full_name, email, phone, role, is_verified")
+    // Public listing: never expose provider contact details (SDD §9.4)
+    .select("user_id, full_name, role, is_verified")
     .in("user_id", providerIds);
 
   const providerMap = (providers || []).reduce((acc, p) => {
@@ -45,8 +46,8 @@ const attachProviderInfo = async (services) => {
       avg_rating: ratings[s.service_id]?.avg_rating || null,
       review_count: ratings[s.service_id]?.review_count || 0,
       provider: providerMap[s.provider_id] || {
-        full_name: "SkillNest Verified Provider",
-        is_verified: true
+        full_name: "SkillNest Provider",
+        is_verified: false
       },
       provider_location: locSummary?.home || null,
       service_areas: locSummary?.service_areas || [],
@@ -88,7 +89,19 @@ const getServices = async (req, res) => {
     }
 
     if (search && search.trim()) {
-      query = query.ilike("service_name", `%${search.trim()}%`);
+      // Match the service name, its description, or its category name.
+      // Characters that have meaning inside a PostgREST filter string are dropped.
+      const term = search.replace(/[,()*%\\:"']/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+      if (term) {
+        const { data: matchingCategories } = await supabase
+          .from("service_categories")
+          .select("category_id")
+          .ilike("category_name", `%${term}%`);
+        const filters = [`service_name.ilike.%${term}%`, `description.ilike.%${term}%`];
+        const categoryIds = (matchingCategories || []).map((c) => c.category_id);
+        if (categoryIds.length) filters.push(`category_id.in.(${categoryIds.join(",")})`);
+        query = query.or(filters.join(","));
+      }
     }
 
     if (min_price !== undefined && min_price !== "" && !Number.isNaN(Number(min_price))) {
@@ -106,7 +119,6 @@ const getServices = async (req, res) => {
       return res.status(500).json({
         success: false,
         message: "Failed to retrieve services.",
-        error: error.message
       });
     }
 
@@ -137,7 +149,9 @@ const getServices = async (req, res) => {
           : { ...m.service, intercity: true, travel_fee: travelPrefs[m.service.provider_id].default_travel_fee }));
     }
 
-    if (verified_only === "true") {
+    // Only verified providers are listed publicly (SDD §6.5). A provider's own
+    // catalogue (provider_id filter) still shows listings awaiting verification.
+    if (!provider_id || verified_only === "true") {
       filteredServices = filteredServices.filter((s) => s.provider?.is_verified);
     }
 
@@ -164,7 +178,6 @@ const getServices = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Internal server error while fetching services.",
-      error: err.message
     });
   }
 };
@@ -210,7 +223,6 @@ const getServiceById = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Error fetching service details.",
-      error: err.message
     });
   }
 };
@@ -222,6 +234,15 @@ const getServiceById = async (req, res) => {
 const createService = async (req, res) => {
   try {
     const providerId = req.user.id;
+
+    // A provider must be verified before publishing services (SDD §6.5, FR-4)
+    if (req.user.role !== "ADMIN" && !req.user.is_verified) {
+      return res.status(403).json({
+        success: false,
+        code: "PROVIDER_NOT_VERIFIED",
+        message: "Complete identity verification (KYC) before listing services. An administrator reviews it, usually within a day."
+      });
+    }
     const {
       service_name,
       category_id,
@@ -248,10 +269,10 @@ const createService = async (req, res) => {
       });
     }
 
-    if (price === undefined || price === null || isNaN(Number(price)) || Number(price) < 0) {
+    if (price === undefined || price === null || isNaN(Number(price)) || Number(price) <= 0) {
       return res.status(400).json({
         success: false,
-        message: "A valid non-negative price is required."
+        message: "Price must be greater than zero."
       });
     }
 
@@ -299,7 +320,6 @@ const createService = async (req, res) => {
       return res.status(500).json({
         success: false,
         message: "Failed to create service.",
-        error: error.message
       });
     }
 
@@ -313,7 +333,6 @@ const createService = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Internal server error while adding service.",
-      error: err.message
     });
   }
 };
@@ -367,7 +386,12 @@ const updateService = async (req, res) => {
     if (service_name !== undefined) updates.service_name = service_name.trim();
     if (category_id !== undefined) updates.category_id = category_id;
     if (description !== undefined) updates.description = description.trim();
-    if (price !== undefined) updates.price = Number(price);
+    if (price !== undefined) {
+      if (isNaN(Number(price)) || Number(price) <= 0) {
+        return res.status(400).json({ success: false, message: "Price must be greater than zero." });
+      }
+      updates.price = Number(price);
+    }
     if (duration_minutes !== undefined) updates.duration_minutes = Number(duration_minutes);
     if (location !== undefined) updates.location = location.trim();
     if (availability !== undefined) updates.availability = Boolean(availability);
@@ -384,7 +408,6 @@ const updateService = async (req, res) => {
       return res.status(500).json({
         success: false,
         message: "Failed to update service.",
-        error: updateErr.message
       });
     }
 
@@ -398,7 +421,6 @@ const updateService = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Internal server error while updating service.",
-      error: err.message
     });
   }
 };
@@ -443,7 +465,6 @@ const deleteService = async (req, res) => {
       return res.status(500).json({
         success: false,
         message: "Failed to delete service.",
-        error: deleteErr.message
       });
     }
 
@@ -456,7 +477,6 @@ const deleteService = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Internal server error while deleting service.",
-      error: err.message
     });
   }
 };
@@ -490,7 +510,6 @@ const uploadServiceImage = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to process image upload.",
-      error: err.message
     });
   }
 };
@@ -551,7 +570,6 @@ const uploadServiceImageForId = async (req, res) => {
       return res.status(500).json({
         success: false,
         message: "Failed to update service record with image.",
-        error: updateErr.message
       });
     }
 
@@ -567,7 +585,6 @@ const uploadServiceImageForId = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to upload service image.",
-      error: err.message
     });
   }
 };
@@ -629,7 +646,6 @@ const deleteServiceImage = async (req, res) => {
       return res.status(500).json({
         success: false,
         message: "Failed to clear service image.",
-        error: updateErr.message
       });
     }
 
@@ -643,7 +659,6 @@ const deleteServiceImage = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to delete service image.",
-      error: err.message
     });
   }
 };

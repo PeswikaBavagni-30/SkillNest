@@ -17,7 +17,16 @@ const CORS_ORIGINS = (process.env.CORS_ORIGINS || "")
   .map((o) => o.trim().replace(/\/$/, ""))
   .filter(Boolean);
 
+const origins = CORS_ORIGINS.length > 0 ? CORS_ORIGINS : DEFAULT_DEV_ORIGINS;
+
 module.exports = {
   JWT_SECRET,
-  CORS_ORIGINS: CORS_ORIGINS.length > 0 ? CORS_ORIGINS : DEFAULT_DEV_ORIGINS
+  PORT: Number(process.env.PORT) || 5000,
+  CORS_ORIGINS: origins,
+  // Public URL of the frontend, used in e-mailed links (password reset)
+  FRONTEND_URL: (process.env.FRONTEND_URL || origins[0]).replace(/\/$/, ""),
+  // Set to true when running behind a reverse proxy (Render, Railway, NGINX)
+  TRUST_PROXY: ["1", "true", "yes"].includes(String(process.env.TRUST_PROXY || "").toLowerCase()),
+  // Session lifetime for backend-issued tokens (Supabase tokens carry their own expiry)
+  SESSION_TTL_MINUTES: Number(process.env.SESSION_TTL_MINUTES) || 60 * 24
 };

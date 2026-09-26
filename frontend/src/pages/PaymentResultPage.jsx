@@ -1,5 +1,5 @@
 import { useLocation, Link, useNavigate } from "react-router-dom";
-import AppHeader from "../components/layout/AppHeader";
+import AppHeader, { AppShell } from "../components/layout/AppHeader";
 import "./Dashboard.css";
 
 export default function PaymentResultPage() {
@@ -11,15 +11,15 @@ export default function PaymentResultPage() {
   const booking = location.state?.booking;
 
   const isSuccess = payment?.payment_status === "success";
-  const status = payment?.payment_status || "unknown";
   const amount = payment?.amount !== undefined ? Number(payment.amount).toFixed(2) : "0.00";
-  const txnId = payment?.transaction_id || "TXN_MOCK_N/A";
+  const txnId = payment?.transaction_id || "—";
   const dateStr = payment?.payment_date ? new Date(payment.payment_date).toLocaleString() : new Date().toLocaleString();
 
   return (
     <div className="dashboard-page" style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
       {/* NAVBAR */}
-      <AppHeader homeTo="/dashboard" label="Pay" />
+      <AppShell>
+      <AppHeader homeTo="/dashboard" title="Payment result" />
 
       {/* RESULT CARD */}
       <main style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", padding: "40px 20px" }}>
@@ -79,8 +79,8 @@ export default function PaymentResultPage() {
 
           <p style={{ margin: "0 0 24px 0", fontSize: "14px", color: "var(--text-2)" }}>
             {isSuccess
-              ? "Your simulated payment has been verified. The service provider has been notified."
-              : "Your payment simulation ended with a failure status. No charges were made."}
+              ? "Your payment has been verified and your booking is confirmed. The provider has been notified."
+              : "Your payment did not go through. No money was taken, and you can retry from My Bookings."}
           </p>
 
           {/* Receipt Details Box */}
@@ -118,7 +118,7 @@ export default function PaymentResultPage() {
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "10px" }}>
               <span style={{ fontSize: "13px", color: "var(--text-3)" }}>Payment Method</span>
               <span style={{ fontSize: "13px", color: "var(--text)", textTransform: "capitalize" }}>
-                {payment?.payment_method?.replace("_", " ") || "Mock Payment"}
+                {payment?.gateway || payment?.payment_method || "—"}
               </span>
             </div>
 
@@ -131,7 +131,7 @@ export default function PaymentResultPage() {
           {/* Actions */}
           <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
             <Link
-              to="/dashboard"
+              to="/dashboard/bookings"
               style={{
                 display: "block",
                 padding: "14px",
@@ -167,6 +167,7 @@ export default function PaymentResultPage() {
           </div>
         </div>
       </main>
+      </AppShell>
     </div>
   );
 }

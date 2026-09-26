@@ -5,12 +5,14 @@ const {
   registerProvider,
   registerUser,
   login,
+  logout,
   forgotPassword,
   resetPassword,
   updateProfile,
   getMe
 } = require("../controllers/authController");
-const { authenticateToken } = require("../middleware/authMiddleware");
+const { authenticateToken, optionalAuth } = require("../middleware/authMiddleware");
+const { validate, schemas } = require("../middleware/validate");
 
 // Unified Registration route
 router.post("/register", registerUser);
@@ -22,7 +24,10 @@ router.post("/register/customer", registerCustomer);
 router.post("/register/provider", registerProvider);
 
 // Login route (Requirement 3, 5)
-router.post("/login", login);
+router.post("/login", validate(schemas.login), login);
+
+// Logout: revokes the session behind the token (SDD POST /auth/logout)
+router.post("/logout", optionalAuth, logout);
 
 // Forgot Password recovery initiation (Requirement 9)
 router.post("/forgot-password", forgotPassword);

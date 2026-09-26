@@ -1,5 +1,6 @@
 const supabase = require("../config/supabase");
 const jwt = require("jsonwebtoken");
+const { findProfileForAuthUser } = require("../modules/account/profileLookup");
 const { JWT_SECRET } = require("../config/env");
 
 /**
@@ -55,16 +56,22 @@ const authenticateToken = async (req, res, next) => {
     }
 
     // Retrieve authoritative profile from users table
-    const { data: profile, error: profileError } = await supabase
-      .from("users")
-      .select("*")
-      .eq("email", userEmail)
-      .single();
+    // By email, or by auth id after a confirmed email change (keeps the profile in sync)
+    const profile = await findProfileForAuthUser({ id: userId, email: userEmail });
 
-    if (profileError || !profile) {
+    if (!profile) {
       return res.status(401).json({
         success: false,
         message: "User account profile not found."
+      });
+    }
+
+    // Suspended accounts lose access immediately (admin action, not just on next login)
+    if (profile.account_status === "suspended") {
+      return res.status(403).json({
+        success: false,
+        code: "ACCOUNT_SUSPENDED",
+        message: "Your account is suspended. Please contact SkillNest support."
       });
     }
 
@@ -86,7 +93,6 @@ const authenticateToken = async (req, res, next) => {
     return res.status(500).json({
       success: false,
       message: "Authentication verification failed.",
-      error: err.message
     });
   }
 };

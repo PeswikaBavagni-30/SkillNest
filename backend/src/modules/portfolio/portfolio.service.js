@@ -7,13 +7,13 @@ const TABLE = "portfolio_items";
 
 async function listForProvider(providerId) {
   const { data, error } = await supabase.from(TABLE).select("*").eq("provider_id", providerId);
-  if (error) throw new Error(`Failed to load portfolio: ${error.message}`);
+  if (error) throw new Error("Failed to load portfolio.", { cause: error });
   return data || [];
 }
 
 async function findItem(portfolioId) {
   const { data, error } = await supabase.from(TABLE).select("*").eq("id", portfolioId).maybeSingle();
-  if (error) throw new Error(`Failed to load portfolio item: ${error.message}`);
+  if (error) throw new Error("Failed to load portfolio item.", { cause: error });
   return data;
 }
 
@@ -60,7 +60,7 @@ class PortfolioService {
     };
 
     const { error } = await supabase.from(TABLE).insert(newItem);
-    if (error) throw new Error(`Failed to save portfolio item: ${error.message}`);
+    if (error) throw new Error("Failed to save portfolio item.", { cause: error });
 
     // If marked as primary, reset other items for this provider
     if (shouldBePrimary) await setPrimaryFor(providerId, newItem.id);
@@ -114,7 +114,7 @@ class PortfolioService {
     }
 
     const { error } = await supabase.from(TABLE).delete().eq("id", portfolioId);
-    if (error) throw new Error(`Failed to delete portfolio item: ${error.message}`);
+    if (error) throw new Error("Failed to delete portfolio item.", { cause: error });
 
     // If deleted item was primary, promote the most recent remaining item
     if (item.is_primary) {

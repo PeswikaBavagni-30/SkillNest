@@ -42,7 +42,7 @@ function parseRequestDraft(message) {
   return { title: title.charAt(0).toUpperCase() + title.slice(1, 120), budget };
 }
 
-const CANCELLABLE_STATUSES = ["pending", "accepted"];
+const { CANCELLABLE_STATUSES } = require("../bookings/bookingLifecycle");
 
 const truncate = (text, max) =>
   text.length > max ? `${text.substring(0, max).trimEnd()}...` : text;
@@ -120,7 +120,7 @@ class AIService {
         const cancellable = bData || [];
 
         if (cancellable.length === 0) {
-          reply = "You don't have any pending or accepted bookings that can be cancelled.";
+          reply = "You don't have any upcoming bookings that can be cancelled.";
           suggestedActions = ["Show my bookings", "Find tailoring services"];
         } else {
           reply = cancellable.length === 1

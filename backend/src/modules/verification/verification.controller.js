@@ -30,7 +30,6 @@ const startVerification = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to initiate identity verification.",
-      error: err.message
     });
   }
 };
@@ -53,7 +52,6 @@ const getVerificationStatus = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to fetch verification status.",
-      error: err.message
     });
   }
 };
@@ -91,7 +89,6 @@ const uploadDocument = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to upload document.",
-      error: err.message
     });
   }
 };
@@ -103,8 +100,14 @@ const uploadDocument = async (req, res) => {
  */
 const processMockResult = async (req, res) => {
   try {
-    const targetUserId = (req.user.role === "ADMIN" && req.body.userId) ? req.body.userId : req.user.id;
-    const { status, reason } = req.body;
+    const { userId: targetUserId, status, reason } = req.body;
+
+    if (!targetUserId) {
+      return res.status(400).json({
+        success: false,
+        message: "userId of the provider is required."
+      });
+    }
 
     if (!status) {
       return res.status(400).json({
@@ -158,7 +161,6 @@ const getAllVerifications = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to load verifications.",
-      error: err.message
     });
   }
 };
@@ -209,7 +211,6 @@ const adminGetVerificationDetails = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to fetch verification details.",
-      error: err.message
     });
   }
 };
@@ -277,7 +278,6 @@ const adminViewDocument = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to securely open document.",
-      error: err.message
     });
   }
 };
@@ -376,7 +376,6 @@ const adminGetAuditLogs = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to retrieve document audit logs.",
-      error: err.message
     });
   }
 };

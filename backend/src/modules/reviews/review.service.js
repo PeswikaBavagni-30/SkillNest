@@ -43,7 +43,7 @@ class ReviewService {
       if (error.code === "23505") {
         throw Object.assign(new Error("You have already reviewed this booking."), { status: 409 });
       }
-      throw new Error(`Failed to save review: ${error.message}`);
+      throw new Error("Failed to save review.", { cause: error });
     }
 
     notificationService
@@ -63,20 +63,25 @@ class ReviewService {
   async getServiceReviews(serviceId) {
     const { data, error } = await supabase
       .from("reviews")
-      .select("review_id, rating, review_text, created_at, reviewer_id, bookings!inner(service_id)")
+      .select("*, bookings!inner(service_id)")
       .eq("bookings.service_id", serviceId)
       .order("created_at", { ascending: false });
-    if (error) throw new Error(`Failed to load reviews: ${error.message}`);
+    if (error) throw new Error("Failed to load reviews.", { cause: error });
 
-    const reviewerIds = [...new Set((data || []).map((r) => r.reviewer_id))];
+    // Reviews hidden by a moderator are not shown publicly (REQ-77)
+    const visible = (data || []).filter((r) => r.is_hidden !== true);
+    const reviewerIds = [...new Set(visible.map((r) => r.reviewer_id))];
     const { data: reviewers } = reviewerIds.length
       ? await supabase.from("users").select("user_id, full_name").in("user_id", reviewerIds)
       : { data: [] };
     const names = Object.fromEntries((reviewers || []).map((u) => [u.user_id, (u.full_name || "Customer").split(" ")[0]]));
 
-    return (data || []).map(({ bookings, reviewer_id, ...r }) => ({
-      ...r,
-      reviewer_name: names[reviewer_id] || "Customer"
+    return visible.map((r) => ({
+      review_id: r.review_id,
+      rating: r.rating,
+      review_text: r.review_text,
+      created_at: r.created_at,
+      reviewer_name: names[r.reviewer_id] || "Customer"
     }));
   }
 
@@ -87,7 +92,7 @@ class ReviewService {
     if (!serviceIds || serviceIds.length === 0) return {};
     const { data, error } = await supabase
       .from("reviews")
-      .select("rating, bookings!inner(service_id)")
+      .select("*, bookings!inner(service_id)")
       .in("bookings.service_id", serviceIds);
     if (error) {
       console.warn("Could not load service ratings:", error.message);
@@ -95,7 +100,7 @@ class ReviewService {
     }
 
     const totals = {};
-    for (const r of data || []) {
+    for (const r of (data || []).filter((row) => row.is_hidden !== true)) {
       const id = r.bookings.service_id;
       totals[id] = totals[id] || { sum: 0, count: 0 };
       totals[id].sum += r.rating;
@@ -104,6 +109,24 @@ class ReviewService {
     return Object.fromEntries(
       Object.entries(totals).map(([id, t]) => [id, { avg_rating: round1(t.sum / t.count), review_count: t.count }])
     );
+  }
+
+  /**
+   * Anyone signed in can flag a review for the moderators (one report per person per review)
+   */
+  async reportReview({ reviewId, reporterId, reason }) {
+    const text = String(reason || "").trim();
+    if (text.length < 5) throw Object.assign(new Error("Please tell us briefly what's wrong with this review."), { status: 400 });
+
+    const { data: review } = await supabase.from("reviews").select("review_id, reviewer_id").eq("review_id", reviewId).maybeSingle();
+    if (!review) throw Object.assign(new Error("Review not found."), { status: 404 });
+    if (review.reviewer_id === reporterId) throw Object.assign(new Error("You can't report your own review."), { status: 400 });
+
+    const { error } = await supabase
+      .from("review_reports")
+      .insert({ review_id: reviewId, reporter_id: reporterId, reason: text.slice(0, 500) });
+    if (error?.code === "23505") throw Object.assign(new Error("You've already reported this review."), { status: 409 });
+    if (error) throw new Error("Failed to report review.", { cause: error });
   }
 
   /**

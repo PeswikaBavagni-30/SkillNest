@@ -25,7 +25,7 @@ export default function ProviderPortfolioModal({ isOpen, onClose, providerId, pr
       } else {
         setError(data.message || "Failed to load portfolio.");
       }
-    } catch (err) {
+    } catch {
       setError("Network error loading provider portfolio.");
     } finally {
       setLoading(false);

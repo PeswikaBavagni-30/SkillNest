@@ -3,13 +3,12 @@ import { useAuth } from "../context/AuthContext";
 import { API_BASE_URL } from "../config";
 import Icon from "../components/ui/Icon";
 
-export default function VerificationModal({ isOpen, onClose, onVerificationUpdated }) {
-  const { token, user, updateUser } = useAuth();
+export default function VerificationModal({ isOpen, onClose }) {
+  const { token, user } = useAuth();
   const [statusData, setStatusData] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [, setLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [uploadingDoc, setUploadingDoc] = useState(false);
-  const [selectedDocType, setSelectedDocType] = useState("Government ID");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -307,7 +306,7 @@ export default function VerificationModal({ isOpen, onClose, onVerificationUpdat
               {uploadingDoc ? "Uploading..." : <><Icon name="Upload" /> Upload Government ID</>}
               <input
                 type="file"
-                accept="image/png,image/jpeg,image/webp,application/pdf"
+                accept="image/png,image/jpeg,application/pdf"
                 style={{ display: "none" }}
                 disabled={uploadingDoc}
                 onChange={(e) => handleFileUpload(e, "Government ID")}
@@ -331,7 +330,7 @@ export default function VerificationModal({ isOpen, onClose, onVerificationUpdat
               {uploadingDoc ? "Uploading..." : <><Icon name="Paperclip" /> Additional Document</>}
               <input
                 type="file"
-                accept="image/png,image/jpeg,image/webp,application/pdf"
+                accept="image/png,image/jpeg,application/pdf"
                 style={{ display: "none" }}
                 disabled={uploadingDoc}
                 onChange={(e) => handleFileUpload(e, "Additional document")}

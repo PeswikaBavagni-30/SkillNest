@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { API_BASE_URL } from "../config";
 import "../App.css";
@@ -14,7 +14,10 @@ function Login() {
   const [showPassword, setShowPassword] = useState(false);
 
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const [searchParams] = useSearchParams();
+  const [success, setSuccess] = useState(
+    searchParams.get("reason") === "idle" ? "You were signed out after 30 minutes of inactivity. Please sign in again." : ""
+  );
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e) => {
@@ -65,7 +68,7 @@ function Login() {
           }
         }, 1200);
       }
-    } catch (err) {
+    } catch {
       setError("Unable to connect to SkillNest server. Please ensure the backend is running.");
     } finally {
       setLoading(false);

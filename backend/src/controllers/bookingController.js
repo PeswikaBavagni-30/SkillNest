@@ -4,6 +4,8 @@ const availabilityService = require("../modules/availability/availability.servic
 const reviewService = require("../modules/reviews/review.service");
 const travelService = require("../modules/location/travel.service");
 const notificationService = require("../modules/payments-notifications/notification.service");
+const paymentService = require("../modules/payments-notifications/payment.service");
+const bookingLifecycle = require("../modules/bookings/bookingLifecycle");
 
 /**
  * Helper to attach customer profile details to a list of bookings
@@ -27,8 +29,8 @@ const attachCustomerDetails = async (bookings) => {
   return bookings.map((b) => ({
     ...b,
     customer: customerMap[b.customer_id] || {
-      full_name: "Valued Customer",
-      phone: b.address ? "Phone on file" : null
+      full_name: "Customer",
+      phone: null
     }
   }));
 };
@@ -61,7 +63,7 @@ const attachProviderDetails = async (bookings) => {
   return bookings.map((b) => ({
     ...b,
     provider: providerMap[b.services?.provider_id] || {
-      full_name: "SkillNest Verified Provider"
+      full_name: "Provider"
     }
   }));
 };
@@ -125,6 +127,19 @@ const createBooking = async (req, res) => {
       });
     }
 
+    const { data: providerProfile } = await supabase
+      .from("users")
+      .select("is_verified")
+      .eq("user_id", service.provider_id)
+      .maybeSingle();
+
+    if (!providerProfile?.is_verified) {
+      return res.status(400).json({
+        success: false,
+        message: "This provider hasn't completed verification yet, so they can't take bookings."
+      });
+    }
+
     // Check that customer is not booking their own service
     if (service.provider_id === customerId) {
       return res.status(400).json({
@@ -175,9 +190,11 @@ const createBooking = async (req, res) => {
     // The requested time must be an open slot in the provider's schedule
     const slotFree = await availabilityService.isSlotAvailable(service.service_id, booking_date, booking_time);
     if (!slotFree) {
+      const { slots } = await availabilityService.getSlotsForService(service.service_id, booking_date);
       return res.status(409).json({
         success: false,
-        message: "That time slot is no longer available. Please pick another time."
+        message: "That time slot is no longer available. Please pick another time.",
+        available_slots: slots.filter((s) => s.available).map((s) => s.time)
       });
     }
 
@@ -185,6 +202,7 @@ const createBooking = async (req, res) => {
 
     const bookingPayload = {
       customer_id: customerId,
+      provider_id: service.provider_id,
       service_id: service.service_id,
       booking_date: booking_date,
       booking_time: booking_time,
@@ -201,11 +219,21 @@ const createBooking = async (req, res) => {
       .select("*, services(*, service_categories(*))")
       .single();
 
+    // uq_bookings_active_slot: someone else took this slot between the check and the insert
+    if (bookingErr?.code === "23505") {
+      const { slots } = await availabilityService.getSlotsForService(service.service_id, booking_date);
+      return res.status(409).json({
+        success: false,
+        message: "That time slot was just taken. Please pick another time.",
+        available_slots: slots.filter((s) => s.available).map((s) => s.time)
+      });
+    }
+
     if (bookingErr) {
       console.error("createBooking error:", bookingErr);
       return res.status(500).json({
         success: false,
-        message: "Failed to create booking: " + bookingErr.message
+        message: "Failed to create booking."
       });
     }
 
@@ -257,7 +285,6 @@ const createBooking = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Internal server error while creating booking.",
-      error: err.message
     });
   }
 };
@@ -281,7 +308,6 @@ const getCustomerBookings = async (req, res) => {
       return res.status(500).json({
         success: false,
         message: "Failed to fetch customer bookings.",
-        error: error.message
       });
     }
 
@@ -298,7 +324,6 @@ const getCustomerBookings = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Error fetching customer bookings.",
-      error: err.message
     });
   }
 };
@@ -321,7 +346,6 @@ const getProviderBookings = async (req, res) => {
       return res.status(500).json({
         success: false,
         message: "Failed to locate provider services.",
-        error: sErr.message
       });
     }
 
@@ -347,7 +371,6 @@ const getProviderBookings = async (req, res) => {
       return res.status(500).json({
         success: false,
         message: "Failed to fetch provider bookings.",
-        error: bErr.message
       });
     }
 
@@ -364,7 +387,6 @@ const getProviderBookings = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Error fetching provider bookings.",
-      error: err.message
     });
   }
 };
@@ -416,204 +438,142 @@ const getBookingById = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Error fetching booking details.",
-      error: err.message
     });
   }
 };
 
+const STATUS_MESSAGES = {
+  accepted: "Booking accepted. The customer has been asked to pay.",
+  rejected: "Booking declined. The customer has been notified.",
+  completed: "Booking marked as completed.",
+  cancelled: "Booking cancelled."
+};
+
 /**
- * Update Booking Status
- * PUT /api/bookings/:id/status
- * Status options: 'pending', 'accepted', 'completed', 'cancelled'
+ * Applies a status change requested by a user, then refunds and notifies.
+ * Shared by PUT /:id/status, PATCH /:id and DELETE /:id.
+ */
+const changeBookingStatus = async (req, res, requestedStatus) => {
+  const { id } = req.params;
+  const status = String(requestedStatus || "").toLowerCase().trim();
+
+  if (!status) {
+    return res.status(400).json({ success: false, message: "New status is required." });
+  }
+
+  const { data: booking } = await supabase
+    .from("bookings")
+    .select("*, services(*)")
+    .eq("booking_id", id)
+    .maybeSingle();
+
+  if (!booking) {
+    return res.status(404).json({ success: false, message: "Booking not found." });
+  }
+
+  // Ownership is checked in addition to role (SDD §9.3)
+  const actor = bookingLifecycle.actorFor(booking, req.user);
+  if (!actor) {
+    return res.status(403).json({ success: false, message: "You are not authorized to update this booking." });
+  }
+
+  if (status === "accepted" && booking.requote_status === "pending_customer") {
+    return res.status(409).json({
+      success: false,
+      message: "You've sent this customer a new price. Wait for them to accept or decline it."
+    });
+  }
+
+  let updatedBooking;
+  try {
+    updatedBooking = await bookingLifecycle.transitionBooking({
+      booking,
+      to: status,
+      actor,
+      userId: req.user.id,
+      reason: req.body?.reason
+    });
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ success: false, message: err.message });
+    throw err;
+  }
+
+  // Cancelling a paid booking refunds the customer in full
+  let refund = null;
+  if (status === "cancelled" && booking.status === "confirmed") {
+    try {
+      refund = await paymentService.refundBooking({ booking: updatedBooking, reason: req.body?.reason });
+    } catch (refundErr) {
+      console.error("Refund after cancellation failed:", refundErr);
+    }
+  }
+
+  const [withCust] = await attachCustomerDetails([updatedBooking]);
+  const [finalEnriched] = await attachProviderDetails([withCust]);
+
+  const serviceName = updatedBooking.services?.service_name || "Service";
+  const customerId = updatedBooking.customer_id;
+  const providerId = updatedBooking.services?.provider_id;
+  const providerName = finalEnriched?.provider?.full_name || "SkillNest Partner";
+  const logFailure = (label) => (e) => console.error(`${label} notification error:`, e);
+
+  if (status === "accepted") {
+    notificationService.notifyBookingAccepted({
+      customerId, serviceName, bookingDate: updatedBooking.booking_date, providerName
+    }).catch(logFailure("accepted"));
+  } else if (status === "rejected") {
+    notificationService.notifyBookingRejected({
+      customerId, serviceName, bookingDate: updatedBooking.booking_date, providerName
+    }).catch(logFailure("rejected"));
+  } else if (status === "completed") {
+    notificationService.notifyBookingCompleted({ customerId, serviceName, providerName }).catch(logFailure("completed"));
+  } else if (status === "cancelled") {
+    const recipients = actor === "customer" ? [providerId] : actor === "provider" ? [customerId] : [customerId, providerId];
+    recipients.filter(Boolean).forEach((recipientId) => {
+      notificationService.notifyBookingCancelled({
+        recipientId,
+        serviceName,
+        bookingDate: updatedBooking.booking_date,
+        cancelledByName: actor === "admin" ? "SkillNest support" : req.user.name,
+        reason: updatedBooking.cancellation_reason,
+        refundIssued: Boolean(refund)
+      }).catch(logFailure("cancelled"));
+    });
+  }
+
+  return res.json({
+    success: true,
+    message: status === "cancelled" && refund
+      ? "Booking cancelled. A full refund has been issued."
+      : STATUS_MESSAGES[status] || `Booking status updated to ${status}.`,
+    booking: finalEnriched,
+    refund
+  });
+};
+
+/**
+ * PUT /api/bookings/:id/status  or  PATCH /api/bookings/:id
+ * Body: { status, reason? } - allowed moves are defined in bookingLifecycle.js
  */
 const updateBookingStatus = async (req, res) => {
   try {
-    const { id } = req.params;
-    const { status } = req.body;
-    const userId = req.user.id;
-    const userRole = req.user.role;
-
-    if (!status) {
-      return res.status(400).json({
-        success: false,
-        message: "New status is required."
-      });
-    }
-
-    const normalizedStatus = status.toLowerCase().trim();
-    const validStatuses = ["pending", "accepted", "completed", "cancelled"];
-
-    if (!validStatuses.includes(normalizedStatus)) {
-      return res.status(400).json({
-        success: false,
-        message: `Invalid status. Must be one of: ${validStatuses.join(", ")}`
-      });
-    }
-
-    // Fetch booking to verify permissions
-    const { data: booking, error: fetchErr } = await supabase
-      .from("bookings")
-      .select("*, services(*)")
-      .eq("booking_id", id)
-      .single();
-
-    if (fetchErr || !booking) {
-      return res.status(404).json({
-        success: false,
-        message: "Booking not found."
-      });
-    }
-
-    const isCustomer = booking.customer_id === userId;
-    const isProvider = booking.services?.provider_id === userId;
-    const isAdmin = userRole === "ADMIN";
-
-    // Permission checks:
-    // - Customer can only cancel their booking
-    // - Provider can accept, complete, or cancel
-    // - Admin can perform any transition
-    if (isCustomer && !isProvider && !isAdmin) {
-      if (normalizedStatus !== "cancelled") {
-        return res.status(403).json({
-          success: false,
-          message: "Customers can only cancel a booking."
-        });
-      }
-    } else if (isProvider && !isAdmin) {
-      // Provider cannot move booking back to pending once progressed
-    } else if (!isAdmin) {
-      return res.status(403).json({
-        success: false,
-        message: "You are not authorized to update this booking."
-      });
-    }
-
-    if (normalizedStatus === "accepted" && booking.requote_status === "pending_customer") {
-      return res.status(409).json({
-        success: false,
-        message: "You've sent this customer a new price. Wait for them to accept or decline it."
-      });
-    }
-
-    const { data: updatedBooking, error: updateErr } = await supabase
-      .from("bookings")
-      .update({
-        status: normalizedStatus,
-        updated_at: new Date().toISOString()
-      })
-      .eq("booking_id", id)
-      .select("*, services(*, service_categories(*))")
-      .single();
-
-    if (updateErr) {
-      return res.status(500).json({
-        success: false,
-        message: "Failed to update booking status.",
-        error: updateErr.message
-      });
-    }
-
-    const [withCust] = await attachCustomerDetails([updatedBooking]);
-    const [finalEnriched] = await attachProviderDetails([withCust]);
-
-    // Dispatch lifecycle notifications for accepted and completed states
-    try {
-      const notificationService = require("../modules/payments-notifications/notification.service");
-      const serviceName = updatedBooking.services?.service_name || "Service";
-      const customerId = updatedBooking.customer_id;
-      const providerName = finalEnriched?.provider?.full_name || "SkillNest Partner";
-
-      if (normalizedStatus === "accepted") {
-        notificationService.notifyBookingAccepted({
-          customerId,
-          serviceName,
-          bookingDate: updatedBooking.booking_date,
-          providerName
-        }).catch((e) => console.error("notifyBookingAccepted async error:", e));
-      } else if (normalizedStatus === "completed") {
-        notificationService.notifyBookingCompleted({
-          customerId,
-          serviceName,
-          providerName
-        }).catch((e) => console.error("notifyBookingCompleted async error:", e));
-      }
-    } catch (notifErr) {
-      console.error("Booking lifecycle notification error:", notifErr);
-    }
-
-    return res.json({
-      success: true,
-      message: `Booking status updated to ${normalizedStatus.toUpperCase()} successfully!`,
-      booking: finalEnriched
-    });
+    return await changeBookingStatus(req, res, req.body?.status);
   } catch (err) {
     console.error("updateBookingStatus error:", err);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error updating booking status.",
-      error: err.message
-    });
+    return res.status(500).json({ success: false, message: "Internal server error updating booking status." });
   }
 };
 
 /**
- * Delete / Cancel Booking
  * DELETE /api/bookings/:id
+ * Bookings are never erased (their history must survive, REQ-56): this cancels.
  */
 const deleteBooking = async (req, res) => {
   try {
-    const { id } = req.params;
-    const userId = req.user.id;
-    const userRole = req.user.role;
-
-    const { data: booking, error: fetchErr } = await supabase
-      .from("bookings")
-      .select("*, services(*)")
-      .eq("booking_id", id)
-      .single();
-
-    if (fetchErr || !booking) {
-      return res.status(404).json({
-        success: false,
-        message: "Booking not found."
-      });
-    }
-
-    const isCustomer = booking.customer_id === userId;
-    const isProvider = booking.services?.provider_id === userId;
-    const isAdmin = userRole === "ADMIN";
-
-    if (!isCustomer && !isProvider && !isAdmin) {
-      return res.status(403).json({
-        success: false,
-        message: "You are not authorized to delete or cancel this booking."
-      });
-    }
-
-    // Delete record from bookings table
-    const { error: deleteErr } = await supabase
-      .from("bookings")
-      .delete()
-      .eq("booking_id", id);
-
-    if (deleteErr) {
-      return res.status(500).json({
-        success: false,
-        message: "Failed to delete booking: " + deleteErr.message
-      });
-    }
-
-    return res.json({
-      success: true,
-      message: "Booking deleted successfully!"
-    });
+    return await changeBookingStatus(req, res, "cancelled");
   } catch (err) {
     console.error("deleteBooking error:", err);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error deleting booking.",
-      error: err.message
-    });
+    return res.status(500).json({ success: false, message: "Internal server error cancelling booking." });
   }
 };
 
@@ -658,8 +618,8 @@ const getProviderEarnings = async (req, res) => {
     const today = new Date().toISOString().split("T")[0];
     const summary = {
       total_earned: 0,          // paid bookings (excluding cancelled/refunded)
-      awaiting_payment: 0,      // accepted/completed bookings with no successful payment yet
-      upcoming_value: 0,        // accepted bookings scheduled today or later
+      awaiting_payment: 0,      // accepted bookings the customer hasn't paid for yet
+      upcoming_value: 0,        // accepted/confirmed bookings scheduled today or later
       completed_jobs: 0,
       active_jobs: 0,
       pending_requests: 0,
@@ -673,10 +633,10 @@ const getProviderEarnings = async (req, res) => {
       const paid = paidByBooking[b.booking_id];
 
       if (b.status === "completed") summary.completed_jobs += 1;
-      if (b.status === "accepted") summary.active_jobs += 1;
+      if (["accepted", "confirmed"].includes(b.status)) summary.active_jobs += 1;
       if (b.status === "pending") summary.pending_requests += 1;
-      if (b.status === "cancelled") summary.cancelled_jobs += 1;
-      if (b.status === "accepted" && b.booking_date >= today) summary.upcoming_value += amount;
+      if (["cancelled", "rejected"].includes(b.status)) summary.cancelled_jobs += 1;
+      if (["accepted", "confirmed"].includes(b.status) && b.booking_date >= today) summary.upcoming_value += amount;
 
       if (paid && b.status !== "cancelled") {
         const paidAmount = Number(paid.amount) || amount;
@@ -693,7 +653,7 @@ const getProviderEarnings = async (req, res) => {
 
         const month = String(paid.payment_date || b.booking_date).slice(0, 7);
         byMonth[month] = (byMonth[month] || 0) + paidAmount;
-      } else if (["accepted", "completed"].includes(b.status)) {
+      } else if (b.status === "accepted") {
         summary.awaiting_payment += amount;
       }
     }
@@ -719,7 +679,6 @@ const getProviderEarnings = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to load earnings.",
-      error: err.message
     });
   }
 };
@@ -777,7 +736,7 @@ const requoteBooking = async (req, res) => {
     return res.json({ success: true, message: "New price sent to the customer.", booking: updated });
   } catch (err) {
     console.error("requoteBooking error:", err);
-    return res.status(500).json({ success: false, message: "Failed to send the new price.", error: err.message });
+    return res.status(500).json({ success: false, message: "Failed to send the new price." });
   }
 };
 
@@ -812,9 +771,13 @@ const respondToRequote = async (req, res) => {
       .from("bookings")
       .update({ ...changes, updated_at: new Date().toISOString() })
       .eq("booking_id", id)
+      .eq("status", "pending")
       .select()
-      .single();
+      .maybeSingle();
     if (error) throw error;
+    if (!updated) {
+      return res.status(409).json({ success: false, message: "This booking is no longer waiting on a new price." });
+    }
 
     notificationService.createNotification({
       userId: booking.services?.provider_id,
@@ -831,7 +794,7 @@ const respondToRequote = async (req, res) => {
     });
   } catch (err) {
     console.error("respondToRequote error:", err);
-    return res.status(500).json({ success: false, message: "Failed to respond to the new price.", error: err.message });
+    return res.status(500).json({ success: false, message: "Failed to respond to the new price." });
   }
 };
 

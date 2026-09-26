@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { API_BASE_URL } from "../config";
-import AppHeader, { PageContainer } from "../components/layout/AppHeader";
+import AppHeader, { AppShell, PageContainer } from "../components/layout/AppHeader";
+import { ROLE_HOME } from "../components/layout/navConfig";
 import "./Dashboard.css";
 import Icon from "../components/ui/Icon";
 
@@ -89,15 +90,12 @@ export default function NotificationsPage() {
     return "Bell";
   };
 
-  const backUrl = user?.role === "PROVIDER" ? "/provider-dashboard" : "/dashboard";
+  const backUrl = ROLE_HOME[user?.role] || "/dashboard";
 
   return (
     <div className="dashboard-page">
-      <AppHeader homeTo={backUrl} label={user?.role === "PROVIDER" ? "Provider" : undefined}>
-        <Link to={backUrl} className="sn-btn sn-btn-secondary">
-          ← Back to Dashboard
-        </Link>
-      </AppHeader>
+      <AppShell>
+      <AppHeader homeTo={backUrl} title="Notifications" />
 
       {/* MAIN CONTAINER */}
       <PageContainer narrow>
@@ -266,6 +264,7 @@ export default function NotificationsPage() {
           </div>
         )}
       </PageContainer>
+      </AppShell>
     </div>
   );
 }

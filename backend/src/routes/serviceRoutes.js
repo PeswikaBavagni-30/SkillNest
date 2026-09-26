@@ -12,6 +12,7 @@ const {
 } = require("../controllers/serviceController");
 const { authenticateToken, requireRole } = require("../middleware/authMiddleware");
 const { handleImageUpload } = require("../middleware/uploadMiddleware");
+const { validate, schemas } = require("../middleware/validate");
 
 // GET /api/services - Public: List services with filters (category_id, search, provider_id)
 router.get("/", getServices);
@@ -46,10 +47,10 @@ router.delete(
 );
 
 // POST /api/services - Protected: Add service (Providers only)
-router.post("/", authenticateToken, requireRole(["PROVIDER", "ADMIN"]), createService);
+router.post("/", authenticateToken, requireRole(["PROVIDER", "ADMIN"]), validate(schemas.createService), createService);
 
 // PUT /api/services/:id - Protected: Edit service (Provider ownership enforced)
-router.put("/:id", authenticateToken, requireRole(["PROVIDER", "ADMIN"]), updateService);
+router.put("/:id", authenticateToken, requireRole(["PROVIDER", "ADMIN"]), validate(schemas.updateService), updateService);
 
 // DELETE /api/services/:id - Protected: Delete service (Provider ownership enforced)
 router.delete("/:id", authenticateToken, requireRole(["PROVIDER", "ADMIN"]), deleteService);

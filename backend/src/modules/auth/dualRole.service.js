@@ -8,7 +8,7 @@ async function getEntry(email) {
     .select("*")
     .eq("email", normalizeEmail(email))
     .maybeSingle();
-  if (error) throw new Error(`dual_role_accounts lookup failed: ${error.message}`);
+  if (error) throw new Error("dual_role_accounts lookup failed.", { cause: error });
   return data;
 }
 

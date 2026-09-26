@@ -48,7 +48,7 @@ class TravelService {
       updated_at: new Date().toISOString()
     };
     const { error } = await supabase.from("provider_travel_preferences").upsert(row, { onConflict: "provider_id" });
-    if (error) throw new Error(`Failed to save travel preferences: ${error.message}`);
+    if (error) throw new Error("Failed to save travel preferences.", { cause: error });
     return this.getPreferences(providerId);
   }
 }

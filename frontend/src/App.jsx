@@ -17,18 +17,26 @@ import ProviderDashboard from "./pages/ProviderDashboard";
 import AdminDashboard from "./pages/AdminDashboard";
 import PaymentPage from "./pages/PaymentPage";
 import PaymentResultPage from "./pages/PaymentResultPage";
+import ServiceDetails from "./pages/ServiceDetails";
+import InfoPage from "./pages/InfoPage";
+import SettingsPage from "./pages/SettingsPage";
 import NotificationsPage from "./pages/NotificationsPage";
 import { AuthProvider } from "./context/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";
+import KnownView from "./components/layout/KnownView";
+import GuestOnly from "./components/layout/GuestOnly";
 import SkillNestAIChat from "./components/SkillNestAIChat";
 import DevViewSwitcher from "./components/DevViewSwitcher";
 import ThemeToggle from "./components/ThemeToggle";
+import LegalLinks from "./components/LegalLinks";
 import { ThemeProvider } from "./context/ThemeContext";
+import { WorkspaceProvider } from "./context/WorkspaceContext";
 
 function App() {
   return (
     <ThemeProvider>
     <AuthProvider>
+    <WorkspaceProvider>
       <BrowserRouter>
 
         <Routes>
@@ -42,13 +50,13 @@ function App() {
           {/* Login */}
           <Route
             path="/login"
-            element={<Login />}
+            element={<GuestOnly><Login /></GuestOnly>}
           />
 
           {/* Password Recovery Routes (Requirement 9) */}
           <Route
             path="/forgot-password"
-            element={<ForgotPassword />}
+            element={<GuestOnly><ForgotPassword /></GuestOnly>}
           />
           <Route
             path="/reset-password"
@@ -58,13 +66,13 @@ function App() {
           {/* Choose Customer / Provider */}
           <Route
             path="/register"
-            element={<Register />}
+            element={<GuestOnly><Register /></GuestOnly>}
           />
 
           {/* Customer Registration */}
           <Route
             path="/register/customer"
-            element={<CustomerRegister />}
+            element={<GuestOnly><CustomerRegister /></GuestOnly>}
           />
           <Route
             path="/customer"
@@ -74,7 +82,7 @@ function App() {
           {/* Provider Registration */}
           <Route
             path="/register/provider"
-            element={<ProviderRegister />}
+            element={<GuestOnly><ProviderRegister /></GuestOnly>}
           />
           <Route
             path="/provider"
@@ -83,38 +91,32 @@ function App() {
 
           {/* Protected Customer Dashboard */}
           <Route
-            path="/dashboard"
+            path="/dashboard/:view?"
             element={
               <ProtectedRoute allowedRole="CUSTOMER">
-                <CustomerDashboard />
+                <KnownView portal="CUSTOMER"><CustomerDashboard /></KnownView>
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/customer-dashboard"
-            element={
-              <ProtectedRoute allowedRole="CUSTOMER">
-                <CustomerDashboard />
-              </ProtectedRoute>
-            }
-          />
+          {/* Old address of the customer dashboard */}
+          <Route path="/customer-dashboard" element={<Navigate to="/dashboard" replace />} />
 
           {/* Protected Provider Dashboard */}
           <Route
-            path="/provider-dashboard"
+            path="/provider-dashboard/:view?"
             element={
               <ProtectedRoute allowedRole="PROVIDER">
-                <ProviderDashboard />
+                <KnownView portal="PROVIDER"><ProviderDashboard /></KnownView>
               </ProtectedRoute>
             }
           />
 
           {/* Protected Admin Dashboard & Provider Verification */}
           <Route
-            path="/admin-dashboard"
+            path="/admin-dashboard/:view?"
             element={
               <ProtectedRoute allowedRole="ADMIN">
-                <AdminDashboard />
+                <KnownView portal="ADMIN"><AdminDashboard /></KnownView>
               </ProtectedRoute>
             }
           />
@@ -130,6 +132,14 @@ function App() {
           />
 
           {/* Member 4: Payment Result Page */}
+          {/* Public service details (SDD §5.1) */}
+          <Route path="/services/:id" element={<ServiceDetails />} />
+
+          {/* Help, Terms and Privacy (SDD §8.1) */}
+          <Route path="/help" element={<InfoPage page="help" />} />
+          <Route path="/terms" element={<InfoPage page="terms" />} />
+          <Route path="/privacy" element={<InfoPage page="privacy" />} />
+
           <Route
             path="/payment/result"
             element={
@@ -149,6 +159,16 @@ function App() {
             }
           />
 
+          {/* Account settings as a full page (any signed-in role) */}
+          <Route
+            path="/settings/:section?"
+            element={
+              <ProtectedRoute>
+                <SettingsPage />
+              </ProtectedRoute>
+            }
+          />
+
           {/* Fallback */}
           <Route
             path="*"
@@ -157,10 +177,12 @@ function App() {
 
         </Routes>
 
+        <LegalLinks />
         <SkillNestAIChat />
         <DevViewSwitcher />
         <ThemeToggle />
       </BrowserRouter>
+    </WorkspaceProvider>
     </AuthProvider>
     </ThemeProvider>
   );

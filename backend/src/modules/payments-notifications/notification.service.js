@@ -92,6 +92,66 @@ class NotificationService {
   }
 
   /**
+   * Dispatch notification when a provider declines a booking request
+   * Recipient: Customer
+   */
+  async notifyBookingRejected({ customerId, serviceName, bookingDate, providerName }) {
+    return this.createNotification({
+      userId: customerId,
+      title: "Booking Declined",
+      message: `${providerName || "The provider"} couldn't take your booking for "${serviceName}" on ${bookingDate}. Try another time or another provider.`
+    });
+  }
+
+  /**
+   * Dispatch notification when a booking is cancelled
+   * Recipient: the other party (whoever did not cancel)
+   */
+  async notifyBookingCancelled({ recipientId, serviceName, bookingDate, cancelledByName, reason, refundIssued }) {
+    return this.createNotification({
+      userId: recipientId,
+      title: "Booking Cancelled",
+      message: `The booking for "${serviceName}" on ${bookingDate} was cancelled by ${cancelledByName || "the other party"}.` +
+        (reason ? ` Reason: "${reason}".` : "") +
+        (refundIssued ? " A full refund has been issued to the customer." : "")
+    });
+  }
+
+  /**
+   * Dispatch notification when a payment attempt fails
+   * Recipient: Customer
+   */
+  async notifyPaymentFailed({ customerId, serviceName, amount, reason }) {
+    return this.createNotification({
+      userId: customerId,
+      title: "Payment Failed",
+      message: `Your payment of ₹${Number(amount).toFixed(2)} for "${serviceName}" didn't go through${reason ? ` (${reason})` : ""}. You can retry from My Bookings.`
+    });
+  }
+
+  /**
+   * Dispatch notifications when a payment is refunded
+   * Recipients: Customer & Provider
+   */
+  async notifyRefund({ customerId, providerId, serviceName, amount }) {
+    const formattedAmount = Number(amount).toFixed(2);
+    return Promise.all([
+      this.createNotification({
+        userId: customerId,
+        title: "Refund Issued",
+        message: `₹${formattedAmount} for "${serviceName}" has been refunded to your original payment method.`
+      }),
+      providerId
+        ? this.createNotification({
+            userId: providerId,
+            title: "Payment Refunded",
+            message: `The payment of ₹${formattedAmount} for "${serviceName}" was refunded to the customer.`
+          })
+        : null
+    ]);
+  }
+
+  /**
    * Dispatch notifications when payment is successful
    * Recipients: Customer (receipt) & Provider (earning confirmation)
    */

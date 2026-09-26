@@ -44,7 +44,7 @@ function ForgotPassword() {
       } else {
         setSuccess(data.message);
       }
-    } catch (err) {
+    } catch {
       setError("Unable to connect to SkillNest server. Please ensure the backend is running.");
     } finally {
       setLoading(false);

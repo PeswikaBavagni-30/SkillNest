@@ -7,99 +7,133 @@ const isValidUUID = (uuid) => {
 };
 
 /**
- * Initialize or Process a Payment
- * POST /api/payments
- * Body: { booking_id, amount, payment_method, simulate_status }
+ * Loads a booking for a payment action by its customer (or an admin).
+ * Sends the error response itself and returns null when not allowed.
  */
-const createOrProcessPayment = async (req, res) => {
+const loadPayableBooking = async (req, res) => {
+  const { booking_id } = req.body || {};
+  if (!booking_id || !isValidUUID(booking_id)) {
+    res.status(400).json({ success: false, message: "A valid booking_id is required." });
+    return null;
+  }
+
+  const booking = await paymentService.loadBooking(booking_id);
+  if (!booking) {
+    res.status(404).json({ success: false, message: "Booking not found." });
+    return null;
+  }
+
+  if (booking.customer_id !== req.user.id && req.user.role !== "ADMIN") {
+    res.status(403).json({ success: false, message: "Access denied. You can only pay for your own bookings." });
+    return null;
+  }
+  return booking;
+};
+
+const sendError = (res, err, fallback) => {
+  if (err.status && err.status < 500) {
+    return res.status(err.status).json({ success: false, message: err.message });
+  }
+  console.error(fallback, err);
+  return res.status(err.status || 500).json({
+    success: false,
+    message: err.status === 502 ? err.message : "Failed to process payment. Please try again."
+  });
+};
+
+/**
+ * Start a payment: creates a gateway order for the booking's amount
+ * POST /api/payments/initiate  { booking_id }
+ */
+const initiatePayment = async (req, res) => {
   try {
-    const userId = req.user.id;
-    const userRole = req.user.role;
-    const { booking_id, amount, payment_method = "mock_payment", simulate_status = "PENDING" } = req.body;
+    const booking = await loadPayableBooking(req, res);
+    if (!booking) return;
 
-    // 1. Validate booking_id presence
-    if (!booking_id) {
-      return res.status(400).json({
-        success: false,
-        message: "booking_id is required."
-      });
-    }
-
-    // 2. Validate UUID format
-    if (!isValidUUID(booking_id)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid booking_id format. Must be a valid UUID."
-      });
-    }
-
-    // 3. Validate status
-    if (simulate_status && !paymentService.isValidStatus(simulate_status)) {
-      return res.status(400).json({
-        success: false,
-        message: `Invalid payment status '${simulate_status}'. Must be one of: ${paymentService.VALID_PAYMENT_STATUSES.join(", ")}`
-      });
-    }
-
-    // 4. Retrieve booking with service details
-    const { data: booking, error: bookingErr } = await supabase
-      .from("bookings")
-      .select("*, services(*)")
-      .eq("booking_id", booking_id)
-      .single();
-
-    if (bookingErr || !booking) {
-      return res.status(404).json({
-        success: false,
-        message: "Booking not found."
-      });
-    }
-
-    // 5. Verify ownership: Only the customer who made the booking or an ADMIN can pay
-    const isCustomer = booking.customer_id === userId;
-    const isAdmin = userRole === "ADMIN";
-
-    if (!isCustomer && !isAdmin) {
-      return res.status(403).json({
-        success: false,
-        message: "Access denied. You can only make payments for your own bookings."
-      });
-    }
-
-    // A revised inter-city price must be accepted before paying
-    if (booking.requote_status === "pending_customer") {
-      return res.status(409).json({
-        success: false,
-        message: "The provider sent a new price for this booking. Accept or decline it before paying."
-      });
-    }
-
-    // 6. Process or simulate payment
-    const paymentRecord = await paymentService.processPayment({
-      booking,
-      amount,
-      paymentMethod: payment_method,
-      simulateStatus: simulate_status,
-      user: req.user
-    });
-
-    const statusMessage = simulate_status.toUpperCase() === "SUCCESS"
-      ? "Payment processed successfully (Mock Test Gateway)"
-      : simulate_status.toUpperCase() === "FAILED"
-      ? "Payment simulation failed as requested"
-      : `Payment status set to ${simulate_status.toUpperCase()}`;
-
+    const order = await paymentService.initiate({ booking });
     return res.status(201).json({
       success: true,
-      message: statusMessage,
-      payment: paymentRecord
+      ...order,
+      booking: {
+        booking_id: booking.booking_id,
+        service_name: booking.services?.service_name,
+        booking_date: booking.booking_date,
+        booking_time: booking.booking_time
+      }
     });
   } catch (err) {
-    console.error("createOrProcessPayment error:", err);
-    return res.status(err.statusCode || 500).json({
-      success: false,
-      message: err.message || "Failed to process payment."
+    return sendError(res, err, "initiatePayment error:");
+  }
+};
+
+/**
+ * Finish a payment after checkout
+ * POST /api/payments/verify
+ *   { booking_id, razorpay_order_id, razorpay_payment_id, razorpay_signature }
+ *   test mode (no Razorpay keys): { booking_id, mock_outcome: "success" | "failed" }
+ */
+const verifyPayment = async (req, res) => {
+  try {
+    const booking = await loadPayableBooking(req, res);
+    if (!booking) return;
+
+    const result = await paymentService.verify({
+      booking,
+      orderId: req.body.razorpay_order_id,
+      paymentId: req.body.razorpay_payment_id,
+      signature: req.body.razorpay_signature,
+      mockOutcome: req.body.mock_outcome
     });
+
+    const status = result.payment?.payment_status;
+    return res.status(status === "success" || status === "refunded" ? 200 : 402).json({
+      success: status === "success" || status === "refunded",
+      message: status === "success"
+        ? "Payment successful. Your booking is confirmed."
+        : status === "refunded"
+        ? "The booking was cancelled while you were paying, so your payment has been refunded."
+        : result.payment?.failure_reason || "Payment was not completed.",
+      payment: result.payment,
+      booking_status: result.booking?.status
+    });
+  } catch (err) {
+    return sendError(res, err, "verifyPayment error:");
+  }
+};
+
+/**
+ * Checkout failed or was abandoned on the gateway page
+ * POST /api/payments/failed  { booking_id, reason }
+ */
+const reportPaymentFailure = async (req, res) => {
+  try {
+    const booking = await loadPayableBooking(req, res);
+    if (!booking) return;
+
+    const payment = await paymentService.reportFailure({ booking, reason: req.body.reason });
+    return res.json({ success: true, payment });
+  } catch (err) {
+    return sendError(res, err, "reportPaymentFailure error:");
+  }
+};
+
+/**
+ * Asynchronous payment result from Razorpay (raw body, signature-checked)
+ * POST /api/payments/webhook
+ */
+const paymentWebhook = async (req, res) => {
+  try {
+    await paymentService.handleWebhook({
+      rawBody: req.body,
+      signature: req.headers["x-razorpay-signature"],
+      eventId: req.headers["x-razorpay-event-id"]
+    });
+    return res.json({ success: true });
+  } catch (err) {
+    if (err.status === 400) return res.status(400).json({ success: false, message: err.message });
+    console.error("paymentWebhook error:", err);
+    // Non-2xx makes Razorpay retry later
+    return res.status(500).json({ success: false, message: "Webhook processing failed." });
   }
 };
 
@@ -155,13 +189,17 @@ const getPaymentByBooking = async (req, res) => {
     if (pError) {
       return res.status(500).json({
         success: false,
-        message: "Failed to fetch payment: " + pError.message
+        message: "Failed to fetch payment."
       });
     }
 
+    const current = payment?.payment_status === "pending"
+      ? await paymentService.reconcile({ payment, booking: await paymentService.loadBooking(bookingId) })
+      : payment;
+
     return res.json({
       success: true,
-      payment: payment || null
+      payment: current || null
     });
   } catch (err) {
     console.error("getPaymentByBooking error:", err);
@@ -274,13 +312,15 @@ const getPaymentHistory = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Internal server error fetching payment history.",
-      error: err.message
     });
   }
 };
 
 module.exports = {
-  createOrProcessPayment,
+  initiatePayment,
+  verifyPayment,
+  reportPaymentFailure,
+  paymentWebhook,
   getPaymentByBooking,
   getPaymentHistory
 };

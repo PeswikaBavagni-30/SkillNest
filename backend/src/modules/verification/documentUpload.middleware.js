@@ -1,6 +1,7 @@
 const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
+const { verifyUploadedFile } = require("../../middleware/fileSignature");
 
 const PRIVATE_DOCS_DIR = path.resolve(__dirname, "../../../private_uploads/documents");
 
@@ -23,21 +24,21 @@ const storage = multer.diskStorage({
 
 // File filter: allows images and PDFs
 const fileFilter = (req, file, cb) => {
-  const allowedMimes = ["image/jpeg", "image/png", "image/webp", "image/jpg", "application/pdf"];
+  const allowedMimes = ["image/jpeg", "image/png", "image/jpg", "application/pdf"];
   const ext = path.extname(file.originalname).toLowerCase();
-  const allowedExts = [".jpg", ".jpeg", ".png", ".webp", ".pdf"];
+  const allowedExts = [".jpg", ".jpeg", ".png", ".pdf"];
 
-  if (allowedMimes.includes(file.mimetype) || allowedExts.includes(ext)) {
+  if (allowedMimes.includes(file.mimetype) && allowedExts.includes(ext)) {
     cb(null, true);
   } else {
-    cb(new Error("Invalid document format. Only PDF, PNG, JPG, and WEBP files are accepted."));
+    cb(new Error("Invalid document format. Only PDF, JPEG and PNG files up to 5 MB are accepted."));
   }
 };
 
 const upload = multer({
   storage,
   limits: {
-    fileSize: 10 * 1024 * 1024 // 10MB limit
+    fileSize: 5 * 1024 * 1024 // 5 MB limit (SDD §9.5, REQ-16)
   },
   fileFilter
 });
@@ -50,7 +51,7 @@ const handleDocumentUpload = (fieldName = "document") => {
         if (err.code === "LIMIT_FILE_SIZE") {
           return res.status(400).json({
             success: false,
-            message: "Document file size exceeds the 10MB limit."
+            message: "Document is too large. The maximum size is 5 MB."
           });
         }
         return res.status(400).json({
@@ -61,6 +62,12 @@ const handleDocumentUpload = (fieldName = "document") => {
         return res.status(400).json({
           success: false,
           message: err.message || "Failed to upload document."
+        });
+      }
+      if (!verifyUploadedFile(req.file, ["jpeg", "png", "pdf"])) {
+        return res.status(400).json({
+          success: false,
+          message: "That file isn't a valid PDF, JPEG or PNG document."
         });
       }
       next();

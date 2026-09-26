@@ -5,7 +5,8 @@ import {
   MessageCircle, Palette, Paperclip, PartyPopper, PenLine, Pencil, Phone, Plus, RefreshCw, Scissors,
   ScrollText, Search, ShieldCheck, Smartphone, Sparkles, SprayCan, Sprout, Star, Tag, Timer, Trash2,
   TriangleAlert, Truck, Upload, User, Users, Wallet, Wrench, Zap, Bell, BellOff,
-  ArrowRight, ArrowUpRight,
+  ArrowRight, ArrowUpRight, ChartColumn, Store,
+  PanelRight, PanelLeft, PictureInPicture2, GripVertical, ChevronUp, ChevronDown, X, RotateCcw, LifeBuoy, Settings2, TrendingUp, Compass, Clock, Rocket, Target, ArrowLeft, ChevronLeft, ChevronRight,
 } from "lucide-react";
 
 const ICONS = {
@@ -15,7 +16,8 @@ const ICONS = {
   MessageCircle, Palette, Paperclip, PartyPopper, PenLine, Pencil, Phone, Plus, RefreshCw, Scissors,
   ScrollText, Search, ShieldCheck, Smartphone, Sparkles, SprayCan, Sprout, Star, Tag, Timer, Trash2,
   TriangleAlert, Truck, Upload, User, Users, Wallet, Wrench, Zap, Bell, BellOff,
-  ArrowRight, ArrowUpRight,
+  ArrowRight, ArrowUpRight, ChartColumn, Store,
+  PanelRight, PanelLeft, PictureInPicture2, GripVertical, ChevronUp, ChevronDown, X, RotateCcw, LifeBuoy, Settings2, TrendingUp, Compass, Clock, Rocket, Target, ArrowLeft, ChevronLeft, ChevronRight,
 };
 
 /**

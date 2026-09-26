@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { useWorkspace } from "../context/WorkspaceContext";
 import { API_BASE_URL } from "../config";
 import Icon from "../components/ui/Icon";
 
@@ -27,6 +28,7 @@ export default function SkillNestAIChat() {
   const { token, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const { prefs } = useWorkspace() || {};
   // Which action is awaiting a yes/no: "<messageIndex>:<actionIndex>"
   const [pendingConfirm, setPendingConfirm] = useState(null);
   const [runningAction, setRunningAction] = useState(false);
@@ -208,12 +210,15 @@ export default function SkillNestAIChat() {
 
   // The landing page has its own calls to action; keep it uncluttered
   if (location.pathname === "/") return null;
+  // Users can hide the assistant button (Settings → Layout)
+  if (user && prefs && !prefs.showAssistant) return null;
 
   return (
     <>
       {/* Floating Launcher Button */}
       {!isOpen && (
         <button
+          className="ai-launcher"
           onClick={() => setIsOpen(true)}
           style={{
             position: "fixed",
@@ -254,6 +259,7 @@ export default function SkillNestAIChat() {
       {/* Floating Chat Drawer Window */}
       {isOpen && (
         <div
+          className="ai-window"
           style={{
             position: "fixed",
             bottom: "24px",

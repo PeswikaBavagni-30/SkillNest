@@ -25,7 +25,6 @@ const getUserLocation = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to fetch user location.",
-      error: err.message
     });
   }
 };
@@ -67,7 +66,6 @@ const updateUserLocation = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to update location.",
-      error: err.message
     });
   }
 };
@@ -93,7 +91,6 @@ const getProviderServiceAreas = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to fetch provider service areas.",
-      error: err.message
     });
   }
 };
@@ -132,7 +129,6 @@ const addProviderServiceArea = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to add service area.",
-      error: err.message
     });
   }
 };
@@ -195,7 +191,6 @@ const checkProviderCoverage = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Error checking location coverage.",
-      error: err.message
     });
   }
 };
@@ -218,7 +213,6 @@ const getPublicProviderLocation = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to fetch provider location details.",
-      error: err.message
     });
   }
 };

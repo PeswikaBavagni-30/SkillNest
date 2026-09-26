@@ -9,7 +9,7 @@ const DEFAULT_SCHEDULE = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
 }));
 
 const SLOT_STEP_MINUTES = 30;
-const ACTIVE_BOOKING_STATUSES = ["pending", "accepted"];
+const { ACTIVE_STATUSES: ACTIVE_BOOKING_STATUSES } = require("../bookings/bookingLifecycle");
 
 // "09:30" or "09:30:00" -> 570
 const toMinutes = (time) => {
@@ -33,7 +33,7 @@ class AvailabilityService {
       .from("provider_availability")
       .select("day_of_week, is_available, start_time, end_time")
       .eq("provider_id", providerId);
-    if (error) throw new Error(`Failed to load availability: ${error.message}`);
+    if (error) throw new Error("Failed to load availability.", { cause: error });
 
     const saved = Object.fromEntries((data || []).map((d) => [d.day_of_week, d]));
     return DEFAULT_SCHEDULE.map((def) => {
@@ -71,7 +71,7 @@ class AvailabilityService {
     });
 
     const { error } = await supabase.from("provider_availability").upsert(rows, { onConflict: "provider_id,day_of_week" });
-    if (error) throw new Error(`Failed to save availability: ${error.message}`);
+    if (error) throw new Error("Failed to save availability.", { cause: error });
     return this.getSchedule(providerId);
   }
 
@@ -83,29 +83,52 @@ class AvailabilityService {
       .eq("provider_id", providerId)
       .gte("blocked_date", today)
       .order("blocked_date");
-    if (error) throw new Error(`Failed to load blocked dates: ${error.message}`);
+    if (error) throw new Error("Failed to load blocked dates.", { cause: error });
     return data || [];
   }
 
   async blockDate(providerId, date, reason) {
     if (!isValidDate(date)) throw Object.assign(new Error("Date must be YYYY-MM-DD."), { status: 400 });
+    const today = new Date().toISOString().split("T")[0];
+    if (date < today) throw Object.assign(new Error("Past dates can't be blocked."), { status: 400 });
+
+    // A day with live bookings can't be closed silently: those customers are expecting the visit
+    const { data: services } = await supabase.from("services").select("service_id").eq("provider_id", providerId);
+    const serviceIds = (services || []).map((s) => s.service_id);
+    if (serviceIds.length) {
+      // Status is filtered here rather than in SQL so this works before the "confirmed" status exists (migration 003)
+      const { data: onDate, error: countError } = await supabase
+        .from("bookings")
+        .select("status")
+        .in("service_id", serviceIds)
+        .eq("booking_date", date);
+      if (countError) throw new Error("Failed to check bookings on that date.", { cause: countError });
+      const count = (onDate || []).filter((b) => ACTIVE_BOOKING_STATUSES.includes(String(b.status).toLowerCase())).length;
+      if (count > 0) {
+        throw Object.assign(
+          new Error(`You have ${count} booking${count === 1 ? "" : "s"} on ${date}. Reschedule or cancel ${count === 1 ? "it" : "them"} before blocking the day.`),
+          { status: 409 }
+        );
+      }
+    }
+
     const { error } = await supabase
       .from("provider_blocked_dates")
       .upsert({ provider_id: providerId, blocked_date: date, reason: (reason || "").trim() || null }, { onConflict: "provider_id,blocked_date" });
-    if (error) throw new Error(`Failed to block date: ${error.message}`);
+    if (error) throw new Error("Failed to block date.", { cause: error });
     return this.getBlockedDates(providerId);
   }
 
   async unblockDate(providerId, date) {
     const { error } = await supabase.from("provider_blocked_dates").delete().eq("provider_id", providerId).eq("blocked_date", date);
-    if (error) throw new Error(`Failed to unblock date: ${error.message}`);
+    if (error) throw new Error("Failed to unblock date.", { cause: error });
     return this.getBlockedDates(providerId);
   }
 
   /**
    * Bookable start times for a service on a date.
    * A slot is free when [start, start + duration) fits inside working hours
-   * and doesn't overlap any pending/accepted booking across the provider's services.
+   * and doesn't overlap any active (pending/accepted/confirmed) booking across the provider's services.
    */
   async getSlotsForService(serviceId, date) {
     if (!isValidDate(date)) throw Object.assign(new Error("Date must be YYYY-MM-DD."), { status: 400 });
