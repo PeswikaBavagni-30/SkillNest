@@ -81,7 +81,7 @@ export async function openRazorpayCheckout({ order, booking, user }) {
         contact: user?.phone || ""
       },
       notes: { booking_id: booking?.booking_id || "" },
-      theme: { color: "#5b47e0" },
+      theme: { color: "#c99700" },
       handler: (response) => resolve(response),
       modal: {
         ondismiss: () => reject(lastFailure || Object.assign(new Error("Payment was cancelled."), { dismissed: true }))

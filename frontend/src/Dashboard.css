@@ -177,7 +177,7 @@
 
     height: 22px;
 
-    background: var(--primary);
+    background: linear-gradient(135deg, #f3c84d, #c99600);
 
     border-radius: 100% 0 100% 0;
 

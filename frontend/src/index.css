@@ -1,34 +1,34 @@
 /* =========================================
    THEME TOKENS
-   Soft lavender canvas, white cards and a purple primary, with four
-   "tone" colors (purple, blue, green, coral) for stats and highlights.
+   Warm golden/honey amber canvas, white cards and golden primary,
+   matching the original SkillNest brand identity.
    Light is the default; dark applies via [data-theme="dark"] on <html>.
    ========================================= */
 
 :root {
   color-scheme: light;
 
-  --bg: #eef0f8;
+  --bg: #fffaf0;
   --surface: #ffffff;
-  --surface-2: #f5f5fc;
-  --surface-3: #e9e9f6;
-  --border: #e6e6f2;
-  --border-strong: #d3d3e6;
+  --surface-2: #fffdf7;
+  --surface-3: #fef7e8;
+  --border: #faecd0;
+  --border-strong: #e2b83f;
 
-  --text: #1f1d3d;
-  --text-2: #4f4e6b;
-  --text-3: #7a7994;
+  --text: #2f2a24;
+  --text-2: #5c554b;
+  --text-3: #8e8476;
 
-  --primary: #5b47e0;
+  --primary: #c99700;
   --on-primary: #ffffff;
 
-  --accent: #6c5ce7;
-  --accent-text: #5b47e0;
-  --accent-soft: #eeebff;
+  --accent: #e9bd35;
+  --accent-text: #b47a00;
+  --accent-soft: #fff8df;
 
   /* Tone colors (stat cards, rings, bars, badges) */
-  --tone-purple: #5b47e0;
-  --tone-purple-soft: #eeebff;
+  --tone-purple: #c99700;
+  --tone-purple-soft: #fff8df;
   --tone-blue: #1f8bff;
   --tone-blue-soft: #e5f1ff;
   --tone-green: #16a36e;
@@ -43,26 +43,28 @@
   --danger: #e5484d;
   --danger-bg: #fdeced;
   --danger-border: #f8c4c6;
-  --warning: #c27a06;
-  --warning-bg: #fff6e5;
-  --warning-border: #fbdca3;
+  --warning: #c99700;
+  --warning-bg: #fff8df;
+  --warning-border: #f3dfa2;
   --info: #1f7ae0;
   --info-bg: #e8f2ff;
   --info-border: #bcd8fb;
-  --violet: #6c47d9;
-  --violet-bg: #f1ecff;
-  --violet-border: #d8ccfb;
+  --violet: #d49b00;
+  --violet-bg: #fff8df;
+  --violet-border: #f3dfa2;
 
-  --shadow: 0 1px 2px rgba(31, 29, 61, 0.04), 0 10px 30px rgba(31, 29, 61, 0.06);
-  --shadow-lg: 0 24px 64px rgba(31, 29, 61, 0.14);
+  --shadow: 0 1px 2px rgba(123, 92, 24, 0.05), 0 10px 30px rgba(123, 92, 24, 0.08);
+  --shadow-lg: 0 24px 64px rgba(123, 92, 24, 0.16);
 
   /* Page backdrop and the "glass" panel used by the landing and auth pages */
   --bg-gradient:
-    radial-gradient(circle at 85% -10%, rgba(91, 71, 224, 0.10), transparent 40%),
-    radial-gradient(circle at 5% 10%, rgba(31, 139, 255, 0.06), transparent 38%);
-  --glass: linear-gradient(150deg, #ffffff 0%, #fafaff 100%);
-  --glass-border: rgba(31, 29, 61, 0.08);
-  --glass-card: rgba(91, 71, 224, 0.04);
+    radial-gradient(circle at 10% 15%, rgba(242, 207, 115, 0.28), transparent 22%),
+    radial-gradient(circle at 90% 85%, rgba(239, 199, 74, 0.22), transparent 25%),
+    radial-gradient(circle at 85% -10%, rgba(201, 151, 0, 0.12), transparent 40%),
+    radial-gradient(circle at 5% 10%, rgba(233, 189, 53, 0.10), transparent 38%);
+  --glass: linear-gradient(150deg, #ffffff 0%, #fffdf7 100%);
+  --glass-border: rgba(201, 151, 0, 0.12);
+  --glass-card: rgba(201, 151, 0, 0.04);
 
   --radius: 18px;
   --font-sans: "Manrope", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -72,26 +74,26 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --bg: #0e0f1d;
-  --surface: #171829;
-  --surface-2: #1f2036;
-  --surface-3: #282a44;
-  --border: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.16);
+  --bg: #14120c;
+  --surface: #1e1b14;
+  --surface-2: #28241c;
+  --surface-3: #342f24;
+  --border: rgba(243, 200, 77, 0.14);
+  --border-strong: rgba(243, 200, 77, 0.28);
 
-  --text: #eef0ff;
-  --text-2: #b4b5cf;
-  --text-3: #8a8ba8;
+  --text: #fdfaf2;
+  --text-2: #cfc5b4;
+  --text-3: #9e9585;
 
-  --primary: #7c6cf5;
-  --on-primary: #ffffff;
+  --primary: #e9bd35;
+  --on-primary: #14120c;
 
-  --accent: #8b7cf6;
-  --accent-text: #a99dfa;
-  --accent-soft: rgba(124, 108, 245, 0.18);
+  --accent: #f3c84d;
+  --accent-text: #f7d56e;
+  --accent-soft: rgba(233, 189, 53, 0.18);
 
-  --tone-purple: #8b7cf6;
-  --tone-purple-soft: rgba(139, 124, 246, 0.18);
+  --tone-purple: #e9bd35;
+  --tone-purple-soft: rgba(233, 189, 53, 0.18);
   --tone-blue: #4da3ff;
   --tone-blue-soft: rgba(77, 163, 255, 0.16);
   --tone-green: #2fcf8f;
@@ -112,19 +114,19 @@
   --info: #4da3ff;
   --info-bg: rgba(77, 163, 255, 0.12);
   --info-border: rgba(77, 163, 255, 0.32);
-  --violet: #a99dfa;
-  --violet-bg: rgba(139, 124, 246, 0.14);
-  --violet-border: rgba(139, 124, 246, 0.34);
+  --violet: #f3c84d;
+  --violet-bg: rgba(243, 200, 77, 0.14);
+  --violet-border: rgba(243, 200, 77, 0.34);
 
-  --shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 16px 40px rgba(0, 0, 0, 0.30);
-  --shadow-lg: 0 24px 80px rgba(0, 0, 0, 0.55);
+  --shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 16px 40px rgba(0, 0, 0, 0.40);
+  --shadow-lg: 0 24px 80px rgba(0, 0, 0, 0.65);
 
   --bg-gradient:
-    radial-gradient(circle at 85% -10%, rgba(124, 108, 245, 0.16), transparent 42%),
-    radial-gradient(circle at 5% 10%, rgba(77, 163, 255, 0.08), transparent 40%);
-  --glass: linear-gradient(150deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.02) 40%, rgba(0, 0, 0, 0.15) 100%);
-  --glass-border: rgba(255, 255, 255, 0.10);
-  --glass-card: rgba(255, 255, 255, 0.04);
+    radial-gradient(circle at 85% -10%, rgba(233, 189, 53, 0.14), transparent 42%),
+    radial-gradient(circle at 5% 10%, rgba(201, 151, 0, 0.08), transparent 40%);
+  --glass: linear-gradient(150deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.02) 40%, rgba(0, 0, 0, 0.25) 100%);
+  --glass-border: rgba(243, 200, 77, 0.14);
+  --glass-card: rgba(243, 200, 77, 0.04);
 }
 
 * {
@@ -167,21 +169,7 @@ textarea::placeholder {
 
 ::selection {
   background: var(--accent);
-  color: #fff;
-}
-
-/* Minimal look: drop the decorative bubbles/rings from the old theme. */
-.gold-circle,
-.small-bubble,
-.gold-ring,
-.card-decoration,
-.dashboard-bubble,
-.dashboard-ring,
-.provider-bubble-one,
-.provider-bubble-two,
-.provider-ring-one,
-.provider-ring-two {
-  display: none !important;
+  color: #000;
 }
 
 /* =========================================

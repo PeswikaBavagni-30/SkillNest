@@ -663,28 +663,16 @@ h1, h2, h3,
 }
 
 /* =========================================
-   GLASS PANELS: landing + sign-in / sign-up
+   BRAND & AUTH
    ========================================= */
 
-.login-page {
-  background: transparent !important;
-}
-
-.login-box {
-  background: var(--glass) !important;
-  border: 1px solid var(--glass-border) !important;
-  border-radius: 24px !important;
-  box-shadow: var(--shadow-lg) !important;
-  backdrop-filter: blur(16px);
-}
-
 .brand h1 {
-  color: var(--text) !important;
-  font-weight: 600 !important;
+  color: #c99500 !important;
+  font-weight: 700 !important;
 }
 
 .brand .leaf {
-  background: var(--accent) !important;
+  background: linear-gradient(135deg, #f3c84d, #c99600) !important;
 }
 
 
@@ -738,8 +726,9 @@ h1, h2, h3,
   text-decoration: none;
 }
 
-.sn-side-brand .mini-leaf-logo span {
-  background: var(--primary);
+.sn-side-brand .mini-leaf-logo span,
+.sn-brand .mini-leaf-logo span {
+  background: linear-gradient(135deg, #f3c84d, #c99600);
 }
 
 .sn-side-brand strong {

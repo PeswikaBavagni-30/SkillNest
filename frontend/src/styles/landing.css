@@ -29,7 +29,7 @@
   width: 12px;
   height: 22px;
   border-radius: 100% 0 100% 0;
-  background: linear-gradient(160deg, var(--tone-purple), var(--tone-blue));
+  background: linear-gradient(135deg, #f3c84d, #c99600);
 }
 
 .site-leaf span:nth-child(1) { left: 2px; top: 5px; transform: rotate(-35deg); }
@@ -48,7 +48,7 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 45%, #2a2170 0%, #16123f 55%, #0c0a26 100%);
+  background: radial-gradient(circle at 50% 45%, #2a200a 0%, #171206 55%, #0c0903 100%);
   color: #fff;
   cursor: pointer;
   transition: clip-path 0.75s cubic-bezier(0.7, 0, 0.3, 1), opacity 0.75s ease;
@@ -68,9 +68,9 @@
   animation: intro-orb 6s ease-in-out infinite alternate;
 }
 
-.site-intro-orb--one { width: 460px; height: 460px; left: -120px; top: -100px; background: #5b47e0; }
-.site-intro-orb--two { width: 380px; height: 380px; right: -100px; bottom: -80px; background: #1f8bff; animation-delay: -2s; }
-.site-intro-orb--three { width: 260px; height: 260px; right: 18%; top: 12%; background: #ef5a3c; opacity: 0.35; animation-delay: -4s; }
+.site-intro-orb--one { width: 460px; height: 460px; left: -120px; top: -100px; background: #c99700; }
+.site-intro-orb--two { width: 380px; height: 380px; right: -100px; bottom: -80px; background: #e9bd35; animation-delay: -2s; }
+.site-intro-orb--three { width: 260px; height: 260px; right: 18%; top: 12%; background: #f5a524; opacity: 0.35; animation-delay: -4s; }
 
 .site-intro-center {
   position: relative;
@@ -90,8 +90,8 @@
 .site-leaf--intro span {
   width: 26px;
   height: 46px;
-  background: linear-gradient(160deg, #a99dfa, #4da3ff);
-  box-shadow: 0 0 30px rgba(139, 124, 246, 0.6);
+  background: linear-gradient(160deg, #f3c84d, #c99600);
+  box-shadow: 0 0 30px rgba(201, 151, 0, 0.6);
   opacity: 0;
   animation: intro-leaf 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
 }
@@ -148,7 +148,7 @@
   width: 100%;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #8b7cf6, #4da3ff, #ff7a5c);
+  background: linear-gradient(90deg, #f3c84d, #e9bd35, #c99700);
   transform: scaleX(0);
   transform-origin: left;
   animation: intro-bar 1.4s ease forwards 1.4s;
@@ -925,10 +925,10 @@
   overflow: hidden;
   padding: 64px 32px;
   border-radius: 32px;
-  background: linear-gradient(125deg, #4a36d6 0%, #5b47e0 40%, #1f8bff 100%);
+  background: linear-gradient(125deg, #b47a00 0%, #c99700 40%, #e9bd35 100%);
   color: #fff;
   text-align: center;
-  box-shadow: 0 30px 70px rgba(91, 71, 224, 0.35);
+  box-shadow: 0 30px 70px rgba(201, 151, 0, 0.35);
 }
 
 .site-cta-glow {

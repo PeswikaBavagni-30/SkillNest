@@ -215,7 +215,7 @@ function Login() {
             <Link
               to="/forgot-password"
               style={{
-                color: "var(--accent-text)",
+                color: "#c99700",
                 textDecoration: "none",
                 fontWeight: "600",
                 fontSize: "13px"
