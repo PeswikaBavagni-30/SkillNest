@@ -7,6 +7,7 @@ import Icon from "../components/ui/Icon";
 import { getInitial } from "../utils/initial";
 import PasswordValidator from "../components/PasswordValidator";
 import LayoutSettings from "../components/settings/LayoutSettings";
+import NotificationSettings from "../components/settings/NotificationSettings";
 import { ROLE_HOME } from "../components/layout/navConfig";
 import "./Dashboard.css";
 
@@ -15,6 +16,7 @@ const SECTIONS = [
   { id: "email", label: "Email", icon: "Mail" },
   { id: "address", label: "Address & location", icon: "MapPin" },
   { id: "security", label: "Password & security", icon: "LockKeyhole" },
+  { id: "notifications", label: "Notifications", icon: "Bell" },
   { id: "layout", label: "Layout & tour", icon: "Settings2" },
   { id: "provider", label: "Offer your services", icon: "Store", roles: ["CUSTOMER", "PROVIDER"] }
 ];
@@ -435,6 +437,16 @@ export default function SettingsPage() {
                     </p>
                   )}
                   {account.can_switch_mode && <Feedback state={providerState} />}
+                </section>
+              )}
+
+              {account && current === "notifications" && (
+                <section className="sn-settings-section">
+                  <header>
+                    <h2>Notifications</h2>
+                    <p>Choose how SkillNest reaches you outside the app.</p>
+                  </header>
+                  <NotificationSettings token={token} phone={account.phone} />
                 </section>
               )}
 

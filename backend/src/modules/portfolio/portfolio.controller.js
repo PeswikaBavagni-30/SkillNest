@@ -1,5 +1,6 @@
 const portfolioService = require("./portfolio.service");
 const supabase = require("../../config/supabase");
+const storage = require("../../config/storage");
 
 /**
  * GET /api/portfolio/:providerId
@@ -53,9 +54,10 @@ const addPortfolioItem = async (req, res) => {
     const isPrimary = req.body.is_primary === "true" || req.body.is_primary === true;
 
     if (req.file) {
-      const host = req.get("host") || "localhost:5000";
-      const protocol = req.protocol || "http";
-      imageUrl = `${protocol}://${host}/uploads/${req.file.filename}`;
+      imageUrl = await storage.saveImage(req.file, { baseUrl: storage.baseUrlOf(req) });
+    } else if (imageUrl && !/^https:\/\/[^\s"'<>]+$/i.test(String(imageUrl))) {
+      // only plain https links: no javascript:/data: URLs or markup in a field the UI renders
+      return res.status(400).json({ success: false, message: "imageUrl must be an https:// link." });
     }
 
     if (!imageUrl) {

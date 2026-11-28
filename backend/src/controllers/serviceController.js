@@ -1,9 +1,61 @@
-const fs = require("fs");
-const path = require("path");
 const supabase = require("../config/supabase");
+const storage = require("../config/storage");
 const locationService = require("../modules/location/location.service");
 const reviewService = require("../modules/reviews/review.service");
 const travelService = require("../modules/location/travel.service");
+const geo = require("../modules/location/geo");
+const { rankServices, SORTERS } = require("../modules/ranking/ranking");
+
+// At most this many new OpenStreetMap lookups per listing request (the rest come from cache)
+const MAX_GEOCODES_PER_REQUEST = 3;
+
+/** service_id -> number of completed bookings (popularity signal for ranking) */
+const completedBookingCounts = async (serviceIds) => {
+  if (!serviceIds.length) return {};
+  const { data, error } = await supabase
+    .from("bookings")
+    .select("service_id")
+    .eq("status", "completed")
+    .in("service_id", serviceIds);
+  if (error) {
+    console.warn("completed booking counts unavailable:", error.message);
+    return {};
+  }
+  return (data || []).reduce((acc, b) => {
+    acc[b.service_id] = (acc[b.service_id] || 0) + 1;
+    return acc;
+  }, {});
+};
+
+/**
+ * Coordinates for each provider: stored coordinates if present, otherwise the geocoded
+ * home location (cache first, a few network lookups per request at most).
+ */
+const providerCoordinates = async (services) => {
+  const coords = {};
+  let budget = MAX_GEOCODES_PER_REQUEST;
+  for (const s of services) {
+    const pid = s.provider_id;
+    if (!pid || pid in coords) continue;
+    const home = s._home;
+    if (home && geo.validCoords(Number(home.latitude), Number(home.longitude))) {
+      coords[pid] = { lat: Number(home.latitude), lng: Number(home.longitude) };
+      continue;
+    }
+    const place = home?.city ? home : (s.location && s.location !== "Local Service Area" ? { city: s.location } : null);
+    if (!place) {
+      coords[pid] = null;
+      continue;
+    }
+    let hit = await geo.geocodeLocation(place, { allowNetwork: false });
+    if (!hit && budget > 0) {
+      budget -= 1;
+      hit = await geo.geocodeLocation(place, { allowNetwork: true });
+    }
+    coords[pid] = hit ? { lat: hit.lat, lng: hit.lng } : null;
+  }
+  return coords;
+};
 
 /**
  * Helper to attach provider information to services
@@ -49,7 +101,10 @@ const attachProviderInfo = async (services) => {
         full_name: "SkillNest Provider",
         is_verified: false
       },
-      provider_location: locSummary?.home || null,
+      // Public listing: city/state only. The full home record (street address, pincode,
+      // coordinates) used to be returned here to anonymous visitors.
+      provider_location: locSummary?.home ? { city: String(locSummary.home.city || "").split(",")[0].trim().slice(0, 60), state: locSummary.home.state || "" } : null,
+      _home: locSummary?.home || null,
       service_areas: locSummary?.service_areas || [],
       location: s.location && s.location !== "Local Service Area" ? s.location : (locSummary?.display_string || "Local Service Area")
     };
@@ -68,8 +123,12 @@ const getServices = async (req, res) => {
   try {
     const {
       category_id, search, provider_id, available_only, city, state, pincode,
-      min_price, max_price, min_rating, verified_only, sort
+      min_price, max_price, min_rating, verified_only, sort, lat, lng, radius_km
     } = req.query;
+    const origin = geo.validCoords(Number(lat), Number(lng)) && lat !== "" && lng !== ""
+      ? { lat: Number(lat), lng: Number(lng) }
+      : null;
+    const radius = Math.min(Math.max(Number(radius_km) || 0, 0), 100);
 
     let query = supabase
       .from("services")
@@ -159,19 +218,32 @@ const getServices = async (req, res) => {
       filteredServices = filteredServices.filter((s) => (s.avg_rating || 0) >= Number(min_rating));
     }
 
-    const sorters = {
-      price_asc: (a, b) => Number(a.price) - Number(b.price),
-      price_desc: (a, b) => Number(b.price) - Number(a.price),
-      rating: (a, b) => (b.avg_rating || 0) - (a.avg_rating || 0) || b.review_count - a.review_count
-    };
-    if (sorters[sort]) {
-      filteredServices = [...filteredServices].sort(sorters[sort]);
+    // Map search: approximate provider positions, distance from the customer, radius filter
+    const coords = await providerCoordinates(filteredServices);
+    filteredServices = filteredServices.map((s) => {
+      const c = coords[s.provider_id];
+      return {
+        ...s,
+        map_point: c ? geo.publicPoint(s.provider_id, c.lat, c.lng) : null,
+        distance_km: c && origin ? Math.round(geo.distanceKm(origin, c) * 10) / 10 : null
+      };
+    });
+    if (origin && radius > 0) {
+      filteredServices = filteredServices.filter((s) => s.distance_km != null && s.distance_km <= radius);
     }
+
+    // Ranking (Bayesian rating + popularity + proximity) and badges
+    const completed = await completedBookingCounts(filteredServices.map((s) => s.service_id));
+    filteredServices = rankServices(filteredServices, completed, { hasLocation: Boolean(origin) });
+    const sortKey = SORTERS[sort] ? sort : "recommended";
+    filteredServices = [...filteredServices].sort(SORTERS[sortKey]);
 
     return res.json({
       success: true,
       count: filteredServices.length,
-      services: filteredServices
+      sort: sortKey,
+      center: origin,
+      services: filteredServices.map(({ _home, ...rest }) => rest)
     });
   } catch (err) {
     console.error("getServices error:", err);
@@ -212,7 +284,7 @@ const getServiceById = async (req, res) => {
 
     // Attach provider profile
     const enrichedList = await attachProviderInfo([service]);
-    const detailedService = enrichedList[0];
+    const { _home, ...detailedService } = enrichedList[0]; // internal field: never sent to clients
 
     return res.json({
       success: true,
@@ -494,16 +566,14 @@ const uploadServiceImage = async (req, res) => {
       });
     }
 
-    const host = req.get("host") || "localhost:5000";
-    const protocol = req.protocol || "http";
-    const imageUrl = `${protocol}://${host}/uploads/${req.file.filename}`;
+    const imageUrl = await storage.saveImage(req.file, { baseUrl: storage.baseUrlOf(req) });
 
     return res.status(200).json({
       success: true,
       message: "Image uploaded successfully!",
       imageUrl,
       image_url: imageUrl,
-      filename: req.file.filename
+      filename: imageUrl.split("/").pop()
     });
   } catch (err) {
     console.error("uploadServiceImage error:", err);
@@ -552,9 +622,8 @@ const uploadServiceImageForId = async (req, res) => {
       });
     }
 
-    const host = req.get("host") || "localhost:5000";
-    const protocol = req.protocol || "http";
-    const imageUrl = `${protocol}://${host}/uploads/${req.file.filename}`;
+    const imageUrl = await storage.saveImage(req.file, { baseUrl: storage.baseUrlOf(req) });
+    const previousImage = service.image_url;
 
     const { data: updated, error: updateErr } = await supabase
       .from("services")
@@ -567,11 +636,14 @@ const uploadServiceImageForId = async (req, res) => {
       .single();
 
     if (updateErr) {
+      await storage.deleteImageByUrl(imageUrl);
       return res.status(500).json({
         success: false,
         message: "Failed to update service record with image.",
       });
     }
+    // replaced photo: don't leave the old file behind
+    if (previousImage && previousImage !== imageUrl) await storage.deleteImageByUrl(previousImage);
 
     return res.json({
       success: true,
@@ -619,18 +691,7 @@ const deleteServiceImage = async (req, res) => {
       });
     }
 
-    // Try deleting physical file if it was uploaded locally
-    if (service.image_url && service.image_url.includes("/uploads/")) {
-      try {
-        const filename = service.image_url.split("/uploads/").pop();
-        const filePath = path.resolve(__dirname, "../../uploads", filename);
-        if (fs.existsSync(filePath)) {
-          fs.unlinkSync(filePath);
-        }
-      } catch (e) {
-        console.warn("Could not delete physical image file:", e.message);
-      }
-    }
+    await storage.deleteImageByUrl(service.image_url);
 
     const { data: updated, error: updateErr } = await supabase
       .from("services")

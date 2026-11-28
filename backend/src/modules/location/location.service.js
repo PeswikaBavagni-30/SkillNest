@@ -1,4 +1,5 @@
 const supabase = require("../../config/supabase");
+const geo = require("./geo");
 
 function normalize(str) {
   return (str || "").trim().toLowerCase();
@@ -121,6 +122,27 @@ class LocationService {
     const formattedAddress = formattedParts.join(", ");
     const now = new Date().toISOString();
 
+    // Coordinates: from the device when the user shared them, otherwise approximate ones
+    // from the address (OpenStreetMap), so the provider shows up in map search.
+    let lat = latitude !== null && latitude !== "" ? Number(latitude) : NaN;
+    let lng = longitude !== null && longitude !== "" ? Number(longitude) : NaN;
+    let coordsSource = "device";
+    if (!geo.validCoords(lat, lng)) {
+      lat = NaN;
+      lng = NaN;
+      coordsSource = null;
+      try {
+        const hit = await geo.geocodeLocation({ area: trimmedArea, city: trimmedCity, state: trimmedState, pincode: trimmedPincode });
+        if (hit) {
+          lat = hit.lat;
+          lng = hit.lng;
+          coordsSource = "geocoded";
+        }
+      } catch (e) {
+        console.warn("Geocoding failed (saving location without coordinates):", e.message);
+      }
+    }
+
     const record = {
       user_id: userId,
       city: trimmedCity,
@@ -128,13 +150,19 @@ class LocationService {
       country: trimmedCountry,
       pincode: trimmedPincode,
       area: trimmedArea,
-      latitude: latitude ? Number(latitude) : null,
-      longitude: longitude ? Number(longitude) : null,
+      latitude: Number.isNaN(lat) ? null : lat,
+      longitude: Number.isNaN(lng) ? null : lng,
       formatted_address: formattedAddress,
+      coords_source: coordsSource,
       updated_at: now
     };
 
-    const { error: saveErr } = await supabase.from("user_locations").upsert(record, { onConflict: "user_id" });
+    let { error: saveErr } = await supabase.from("user_locations").upsert(record, { onConflict: "user_id" });
+    if (saveErr && /coords_source/.test(saveErr.message)) {
+      // migration 007 not applied yet: save without the new column
+      const { coords_source: _ignored, ...legacy } = record;
+      ({ error: saveErr } = await supabase.from("user_locations").upsert(legacy, { onConflict: "user_id" }));
+    }
     if (saveErr) throw new Error("Failed to save location.", { cause: saveErr });
 
     // Sync to Supabase users.address for backward compatibility

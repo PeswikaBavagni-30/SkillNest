@@ -1,3 +1,4 @@
+const supabase = require("../../config/supabase");
 const locationService = require("./location.service");
 
 /**
@@ -202,11 +203,25 @@ const checkProviderCoverage = async (req, res) => {
 const getPublicProviderLocation = async (req, res) => {
   try {
     const { providerId } = req.params;
+    // Public and unauthenticated: this used to return anyone's full home record (street
+    // address, pincode, coordinates), customers included. Now: providers only, coverage only.
+    if (!/^[0-9a-f-]{36}$/i.test(providerId)) {
+      return res.status(404).json({ success: false, message: "Provider not found." });
+    }
+    const { data: user } = await supabase.from("users").select("role").eq("user_id", providerId).maybeSingle();
+    if (!user || String(user.role).toLowerCase() !== "provider") {
+      return res.status(404).json({ success: false, message: "Provider not found." });
+    }
     const summary = await locationService.getProviderLocationSummary(providerId);
 
     return res.json({
       success: true,
-      summary
+      summary: {
+        home: summary.home ? { city: String(summary.home.city || "").split(",")[0].trim().slice(0, 60), state: summary.home.state || "" } : null,
+        service_areas: (summary.service_areas || []).map((a) => ({ city: a.city, state: a.state, area: a.area })),
+        area_cities: summary.area_cities,
+        display_string: summary.display_string
+      }
     });
   } catch (err) {
     console.error("getPublicProviderLocation error:", err);

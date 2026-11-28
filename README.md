@@ -5,7 +5,7 @@ SkillNest is a platform for homemaker skill monetisation. Customers book trusted
 This repository continues the team project at **[PeswikaBavagni-30/SkillNest](https://github.com/PeswikaBavagni-30/SkillNest)** (upstream `main`, commit `b95c6fa`). The sections below explain what changed since then, and **what testers must do to their own Supabase database** before running this version.
 
 > **Testers: read [Upgrading your Supabase database](#upgrading-your-supabase-database) first.**
-> This version needs new tables and columns. Until migrations 001–006 are applied, creating bookings, payments, and most admin features fail.
+> This version needs new tables and columns. Until migrations 001–007 are applied, creating bookings, payments, notifications settings and most admin features fail.
 
 ---
 
@@ -36,6 +36,7 @@ Open your project in Supabase, go to **SQL Editor → New query**, and run each 
 | 4 | `004_booking_lifecycle.sql` | `bookings.provider_id` (filled in from services), `cancelled_by`, `cancellation_reason`, the **`booking_status_history`** table, a unique index that **prevents double-booking** a provider's slot, paid bookings moved to `confirmed`, and a "price must be greater than 0" check on services. |
 | 5 | `005_razorpay_payments.sql` | Payment gateway columns (`gateway`, `razorpay_order_id`, `razorpay_payment_id`, `failure_reason`, `refund_id`, `refunded_at`, `updated_at`), a payment status check, and `payment_webhook_events`. |
 | 6 | `006_admin_security.sql` | `users.account_status` / `suspended_reason` (suspend instead of delete), review moderation (`reviews.is_hidden`…, `review_reports`), `login_attempts` (lockout), `security_audit_log`, and 6 starter service categories. |
+| 7 | `007_notifications_map_ranking.sql` | `notification_preferences` and `notification_deliveries` (email/SMS settings and delivery log), `bookings.reminder_sent_at` (day-before reminders), `geocode_cache` and `user_locations.coords_source` (map search), and an index for ranking by completed bookings. |
 
 Then run [`database/migrations/verify.sql`](database/migrations/verify.sql). It changes nothing, and every row should say **ok**. A row saying `MISSING — run 00X` tells you which file to run again.
 
@@ -90,6 +91,10 @@ npm run dev
 | `SESSION_TTL_MINUTES` | no | Lifetime of backend-issued sessions. Default 1 day. |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | no | Razorpay **test mode** keys. Without them, a built-in mock gateway is used. |
 | `PAYMENT_GATEWAY` | no | `mock` forces the mock gateway even when keys are set. |
+| `SUPABASE_SECRET_KEY` | on Vercel | Secret (service_role) key, **server-only**. Stores photos and KYC documents in Supabase Storage (buckets are created automatically). Without it, files go to the local disk. |
+| `RESEND_API_KEY`, `EMAIL_FROM` | no | Email notifications via [Resend](https://resend.com). |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` | no | SMS for urgent updates via Twilio. `SMS_DEFAULT_COUNTRY_CODE` defaults to `+91`. |
+| `CRON_SECRET` | for reminders | Protects `/api/cron/booking-reminders`; Vercel Cron sends it automatically. |
 
 ### Test accounts (development only)
 
@@ -104,10 +109,38 @@ The admin can open every portal through the **DEV · View as** switcher (bottom-
 ### Checks
 
 ```bash
+cd backend && npm test          # 44 automated tests (Jest + Supertest, no database needed)
 cd frontend && npm run lint && npm run build
+node backend/scripts/checkDatabase.js   # read-only: connection, missing migrations, storage, row counts
 ```
 
 ---
+
+## Latest changes
+
+### Deployment: one Vercel project
+`vercel.json` deploys the React build as static files and the Express API as one serverless function (`api/index.js`) on the **same domain**, so no CORS setup is needed. Backend settings detect Vercel: proxy trust, allowed origins and password-reset links use the deployment URL automatically. Uploads go to **Supabase Storage** (public `service-images` bucket, private `kyc-documents` bucket), since a serverless disk is read-only and not shared. Upload limit is 4 MB, below Vercel's 4.5 MB request cap.
+
+```bash
+vercel deploy --prod      # then add the backend/.env values as Vercel environment variables
+```
+
+### New features
+1. **Email + SMS notifications.** Every in-app notification can also go out by email (Resend) and, for time-sensitive events only, by SMS (Twilio): new booking request, accepted, declined, cancelled, payment received, reminders. **Day-before reminders** run daily at 08:00 IST via Vercel Cron, and each booking is reminded once. Users choose channels in **Settings → Notifications**, and admins see every attempt (sent, failed and why) at `GET /api/admin/notification-deliveries`. Without keys, everything still works in-app.
+2. **Map-based search ("Near me").** Use the device location or type an area, pick a radius (2–50 km), and switch between list and map (Leaflet + OpenStreetMap, no API key). Provider areas are geocoded from their saved address (OpenStreetMap Nominatim, cached in `geocode_cache`). **The map never shows an exact home:** positions are rounded to about 1 km with a stable per-provider offset. Existing providers can be backfilled once with `node backend/scripts/backfillCoordinates.js`.
+3. **Ranking and trust badges.** "Recommended" (the new default sort) blends a **confidence-adjusted rating**, completed bookings and, when searching near a place, distance. It uses a Bayesian average plus a lower-confidence-bound penalty, so one 5★ review no longer outranks 4.8★ from 100 reviews. Badges are earned: *Top rated* (≥5 reviews, high adjusted rating), *Popular* (≥10 completed bookings), *New* (listed in the last 3 weeks: a small discovery boost so new providers get a chance), and *Near you* (≤3 km). New sorts: Most booked, Nearest first.
+
+### Bugs fixed
+- **Privacy: public endpoints leaked home addresses.** `GET /api/location/provider/:id` (no login) returned **any user's** full home record (street address, pincode, coordinates), customers included. The public service listing also returned each provider's full home record, and for providers without a structured location, their street address in the `city` field. Both now return city and state only, and only for providers.
+- The backend crashed at startup on read-only hosts (Vercel), because upload folders were created at import time.
+- Uploads were stored on the server's local disk, so they were lost on redeploys and on any multi-instance host.
+- The admin couldn't open KYC documents whose file name contained quotes or non-Latin letters (e.g. Hindi or Tamil): an "Invalid character in header" error.
+- Production builds called `http://localhost:5000` whenever `VITE_API_URL` was empty. Builds now default to the same origin.
+- The portfolio accepted any string as an image URL (`javascript:`, `data:`). Only `https://` links are allowed now.
+- Replacing a service photo left the old file behind in storage.
+- "Top rated" sorted by raw average rating (see ranking above).
+- `backend/package-lock.json` was out of sync with `package.json`, so `npm ci` (CI and deploy installs) failed.
+- The outdated manual `backend/test_*.js` scripts were replaced with an automated Jest + Supertest suite (`npm test` in `backend`, 44 tests).
 
 ## What changed compared to upstream
 
@@ -235,6 +268,7 @@ database/
 
 ## Known limitations
 
-- `backend/test_*.js` are old manual scripts from upstream. Some call endpoints that changed (for example the old `POST /api/payments`) and are due to be replaced by automated tests.
-- Uploaded files are stored on the backend's disk (`backend/uploads`, `backend/private_uploads`). A hosted deployment should move them to Supabase Storage.
+- On Vercel, rate limits and the Nominatim 1-request-per-second throttle are per serverless instance, not global. Fine for a demo-sized deployment; use a shared store (e.g. Upstash Redis) at scale.
+- Map positions come from the address a provider saved (approximate). Providers who never saved a location only appear in the list view.
+- Resend only delivers to your own address until you verify a sending domain, and Twilio trial accounts only reach verified numbers.
 - Providers who switched from customer **before** the "inherited verified" fix may still be marked verified. An admin should review them under Provider KYC.

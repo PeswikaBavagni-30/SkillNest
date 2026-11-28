@@ -1,0 +1,13 @@
+# never upload local secrets or local data
+.env
+**/.env
+**/.env.local
+backend/uploads
+backend/private_uploads
+backend/data
+**/node_modules
+frontend/dist
+.vercel
+backend/tests
+backend/scripts
+backend/test_*.js

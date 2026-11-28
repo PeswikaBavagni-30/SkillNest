@@ -20,6 +20,18 @@ const handle = (fn, status = 200) => async (req, res) => {
   }
 };
 
+// GET /api/admin/notification-deliveries - recent email/SMS attempts (what was sent, what failed and why)
+router.get("/notification-deliveries", handle(async (req) => {
+  const delivery = require("../delivery/delivery.service");
+  return { channels: delivery.status(), deliveries: await delivery.recentDeliveries(req.query.limit) };
+}));
+
+// POST /api/admin/reminders/run - send tomorrow's booking reminders now (normally done by the daily cron)
+router.post("/reminders/run", handle(async () => {
+  const { sendDueReminders } = require("../delivery/reminder.service");
+  return await sendDueReminders();
+}));
+
 // GET /api/admin/stats - platform overview (users, bookings, revenue, reviews)
 router.get("/stats", handle(async () => ({ stats: await adminService.getStats() })));
 

@@ -58,3 +58,6 @@ backend/data/
 
 # Local notes / course documents
 *.pdf
+
+# Vercel CLI link
+.vercel

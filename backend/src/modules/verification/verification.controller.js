@@ -1,8 +1,7 @@
-const fs = require("fs");
-const path = require("path");
 const verificationService = require("./verification.service");
 const auditService = require("./audit.service");
 const supabase = require("../../config/supabase");
+const storage = require("../../config/storage");
 
 /**
  * Start Verification Session
@@ -241,20 +240,15 @@ const adminViewDocument = async (req, res) => {
       });
     }
 
-    let filePath = docInfo.document.storage_path;
-    if (filePath && !path.isAbsolute(filePath)) {
-      filePath = path.resolve(__dirname, "../../../", filePath);
-    }
-    if (!filePath || !fs.existsSync(filePath)) {
-      const fallback = path.resolve(PRIVATE_DOCS_DIR, docInfo.document.filename || "");
-      if (fs.existsSync(fallback)) {
-        filePath = fallback;
-      } else {
-        return res.status(404).json({
-          success: false,
-          message: "Document file not found on secure storage."
-        });
-      }
+    const content = await storage.readDocument({
+      storagePath: docInfo.document.storage_path,
+      filename: docInfo.document.filename
+    });
+    if (!content) {
+      return res.status(404).json({
+        success: false,
+        message: "Document file not found on secure storage."
+      });
     }
 
     // 3. Record audit event (ADMIN_DOCUMENT_VIEWED)
@@ -268,11 +262,14 @@ const adminViewDocument = async (req, res) => {
     // 4. Stream file securely to the administrator
     const mimeType = docInfo.document.mime_type || "application/octet-stream";
     res.setHeader("Content-Type", mimeType);
-    res.setHeader("Content-Disposition", `inline; filename="${docInfo.document.original_name}"`);
+    // ASCII fallback + RFC 5987 UTF-8 name: quotes or non-Latin names (e.g. Hindi, Tamil) used
+    // to throw "Invalid character in header" and the admin couldn't open the document.
+    const original = String(docInfo.document.original_name || "document");
+    const asciiName = original.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "");
+    res.setHeader("Content-Disposition", `inline; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(original)}`);
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
-
-    const fileStream = fs.createReadStream(filePath);
-    return fileStream.pipe(res);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    return res.send(content);
   } catch (err) {
     console.error("adminViewDocument error:", err);
     return res.status(500).json({

@@ -6,6 +6,7 @@ import "./App.css";
 import "./styles/ui.css";
 import "./styles/workspace.css";
 import "./styles/calendar.css";
+import "./styles/discovery.css";
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <App />

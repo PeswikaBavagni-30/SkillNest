@@ -1,4 +1,5 @@
 const supabase = require("../../config/supabase");
+const delivery = require("../delivery/delivery.service");
 
 /**
  * Notification Service
@@ -13,7 +14,7 @@ class NotificationService {
    * @param {string} params.message - Notification body text
    * @returns {Promise<Object>} Created notification record
    */
-  async createNotification({ userId, title, message }) {
+  async createNotification({ userId, title, message, kind = "event" }) {
     if (!userId || !title || !message) {
       console.warn("Notification skipped: Missing required parameters", { userId, title });
       return null;
@@ -35,6 +36,9 @@ class NotificationService {
         console.error("Failed to insert notification:", error);
         return null;
       }
+
+      // Email / SMS on top of the in-app notification (never blocks or fails the caller)
+      delivery.deliverInBackground({ notificationId: data.notification_id, userId, title: data.title, message: data.message, kind });
 
       return data;
     } catch (err) {

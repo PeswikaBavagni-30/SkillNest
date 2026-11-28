@@ -1,7 +1,5 @@
-const fs = require("fs");
-const path = require("path");
-
 const supabase = require("../../config/supabase");
+const storage = require("../../config/storage");
 
 const TABLE = "portfolio_items";
 
@@ -100,18 +98,7 @@ class PortfolioService {
       throw new Error("Access denied. You do not own this portfolio item.");
     }
 
-    // Try unlinking local file if it resides in /uploads/
-    if (item.image_url && item.image_url.includes("/uploads/")) {
-      try {
-        const filename = item.image_url.split("/uploads/").pop();
-        const filePath = path.resolve(__dirname, "../../../uploads", filename);
-        if (fs.existsSync(filePath)) {
-          fs.unlinkSync(filePath);
-        }
-      } catch (err) {
-        console.warn("Could not delete local file:", err.message);
-      }
-    }
+    await storage.deleteImageByUrl(item.image_url);
 
     const { error } = await supabase.from(TABLE).delete().eq("id", portfolioId);
     if (error) throw new Error("Failed to delete portfolio item.", { cause: error });

@@ -1,26 +1,11 @@
 const multer = require("multer");
 const path = require("path");
-const fs = require("fs");
 const { verifyUploadedFile } = require("./fileSignature");
+const { UPLOADS_DIR } = require("../config/storage");
 
-const UPLOADS_DIR = path.resolve(__dirname, "../../uploads");
-
-// Ensure upload directory exists
-if (!fs.existsSync(UPLOADS_DIR)) {
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-}
-
-// Storage configuration
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    cb(null, UPLOADS_DIR);
-  },
-  filename: function (req, file, cb) {
-    const ext = path.extname(file.originalname).toLowerCase() || ".jpg";
-    const uniqueSuffix = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-    cb(null, `img_${uniqueSuffix}${ext}`);
-  }
-});
+// Files are held in memory (max 4 MB) and only persisted by config/storage.js after the
+// content check passes: works on read-only serverless disks too.
+const storage = multer.memoryStorage();
 
 // File filter for image types
 const fileFilter = (req, file, cb) => {
@@ -31,7 +16,7 @@ const fileFilter = (req, file, cb) => {
   if (allowedMimeTypes.includes(file.mimetype) && allowedExtensions.includes(ext)) {
     cb(null, true);
   } else {
-    cb(new Error("Invalid file type. Only JPEG, PNG and WEBP images up to 5 MB are allowed."));
+    cb(new Error("Invalid file type. Only JPEG, PNG and WEBP images up to 4 MB are allowed."));
   }
 };
 
@@ -39,7 +24,7 @@ const fileFilter = (req, file, cb) => {
 const upload = multer({
   storage,
   limits: {
-    fileSize: 5 * 1024 * 1024 // 5 MB max
+    fileSize: 4 * 1024 * 1024 // 4 MB max (Vercel caps request bodies at 4.5 MB)
   },
   fileFilter
 });
@@ -53,7 +38,7 @@ const handleImageUpload = (fieldName = "image") => {
         if (err.code === "LIMIT_FILE_SIZE") {
           return res.status(400).json({
             success: false,
-            message: "File is too large. Maximum allowed size is 5MB."
+            message: "File is too large. Maximum allowed size is 4 MB."
           });
         }
         return res.status(400).json({

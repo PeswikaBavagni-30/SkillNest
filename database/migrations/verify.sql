@@ -1,6 +1,6 @@
 -- ============================================================
 -- SKILLNEST: check which migrations have been applied
--- Run in the Supabase SQL editor after running 001–006.
+-- Run in the Supabase SQL editor after running 001–007.
 -- Every row should say "ok". Read-only: changes nothing.
 -- ============================================================
 
@@ -25,5 +25,9 @@ FROM (
     ('users.account_status',            EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'users' AND column_name = 'account_status'), '006'),
     ('reviews.is_hidden',               EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'reviews' AND column_name = 'is_hidden'), '006'),
     ('login_attempts table',            to_regclass('public.login_attempts') IS NOT NULL,            '006'),
-    ('security_audit_log table',        to_regclass('public.security_audit_log') IS NOT NULL,        '006')
+    ('security_audit_log table',        to_regclass('public.security_audit_log') IS NOT NULL,        '006'),
+    ('notification_preferences table',  to_regclass('public.notification_preferences') IS NOT NULL,  '007'),
+    ('notification_deliveries table',   to_regclass('public.notification_deliveries') IS NOT NULL,   '007'),
+    ('bookings.reminder_sent_at',       EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'bookings' AND column_name = 'reminder_sent_at'), '007'),
+    ('geocode_cache table',             to_regclass('public.geocode_cache') IS NOT NULL,             '007')
 ) AS checks(check_name, passed, migration);

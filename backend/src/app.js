@@ -79,6 +79,21 @@ function createApp() {
   app.use("/api/availability", availabilityRoutes);
   app.use("/api/messages", messageRoutes);
 
+  // Daily jobs (Vercel Cron calls this with "Authorization: Bearer <CRON_SECRET>")
+  app.get("/api/cron/booking-reminders", async (req, res) => {
+    const secret = process.env.CRON_SECRET;
+    if (!secret || req.headers.authorization !== `Bearer ${secret}`) {
+      return res.status(401).json({ success: false, message: "Unauthorized." });
+    }
+    try {
+      const { sendDueReminders } = require("./modules/delivery/reminder.service");
+      return res.json({ success: true, ...(await sendDueReminders()) });
+    } catch (err) {
+      console.error("Reminder cron failed:", err.cause || err);
+      return res.status(500).json({ success: false, message: "Reminder run failed." });
+    }
+  });
+
   // Health check endpoint (used by the host's uptime probe)
   app.get("/api/health", async (req, res) => {
     try {

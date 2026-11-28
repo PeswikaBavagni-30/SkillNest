@@ -264,8 +264,8 @@ function ProviderDashboard() {
     // Upload service or portfolio image file
     const handleUploadImageFile = async (file) => {
         if (!file) return null;
-        if (file.size > 5 * 1024 * 1024) {
-            alert("File is too large. Maximum size is 5MB.");
+        if (file.size > 4 * 1024 * 1024) {
+            alert("File is too large. Maximum size is 4 MB.");
             return null;
         }
         const validTypes = ["image/jpeg", "image/png", "image/webp", "image/jpg"];

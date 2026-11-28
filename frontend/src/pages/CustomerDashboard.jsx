@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import PaymentModal from "../components/PaymentModal";
@@ -17,6 +17,11 @@ import { customerInsights } from "../utils/insights";
 import { API_BASE_URL } from "../config";
 import "./Dashboard.css";
 import Icon from "../components/ui/Icon";
+import NearMeBar from "../components/discovery/NearMeBar";
+import ServiceBadges from "../components/discovery/ServiceBadges";
+
+// Leaflet is ~150 kB: only download it when someone opens the map
+const ServiceMap = lazy(() => import("../components/discovery/ServiceMap"));
 
 // A custom request keeps accepting quotes after the first provider responds (status "responded")
 const isAcceptingQuotes = (status) => ["open", "responded"].includes((status || "").toLowerCase());
@@ -109,6 +114,10 @@ function CustomerDashboard() {
     const [minRating, setMinRating] = useState("");
     const [verifiedOnly, setVerifiedOnly] = useState(false);
     const [sortBy, setSortBy] = useState("");
+    // Map search: where the customer is searching from, how far, and list vs map
+    const [nearOrigin, setNearOrigin] = useState(null);
+    const [radiusKm, setRadiusKm] = useState(10);
+    const [resultsView, setResultsView] = useState("list");
 
     // Member 3: Bookings State
     const [bookings, setBookings] = useState([]);
@@ -171,7 +180,7 @@ function CustomerDashboard() {
     useEffect(() => {
         const timer = setTimeout(fetchServices, searchQuery.trim() ? 300 : 0);
         return () => clearTimeout(timer);
-    }, [selectedCategory, searchQuery, selectedLocationCity, minPrice, maxPrice, minRating, verifiedOnly, sortBy]);
+    }, [selectedCategory, searchQuery, selectedLocationCity, minPrice, maxPrice, minRating, verifiedOnly, sortBy, nearOrigin, radiusKm]);
 
     // Load bookable time slots whenever the booking modal's service or date changes
     useEffect(() => {
@@ -279,6 +288,7 @@ function CustomerDashboard() {
             if (minRating) url += `min_rating=${minRating}&`;
             if (verifiedOnly) url += "verified_only=true&";
             if (sortBy) url += `sort=${sortBy}&`;
+            if (nearOrigin) url += `lat=${nearOrigin.lat}&lng=${nearOrigin.lng}&radius_km=${radiusKm}&`;
             const res = await fetch(url);
             const data = await res.json();
             if (requestId !== servicesRequestRef.current) return;
@@ -844,6 +854,15 @@ function CustomerDashboard() {
                         </div>
                     </div>
 
+                    <NearMeBar
+                        origin={nearOrigin}
+                        onOriginChange={(o) => { setNearOrigin(o); if (!o && sortBy === "distance") setSortBy(""); }}
+                        radiusKm={radiusKm}
+                        onRadiusChange={setRadiusKm}
+                        view={resultsView}
+                        onViewChange={setResultsView}
+                    />
+
                     {/* Price / rating / verification filters */}
                     <div style={{
                         display: "flex",
@@ -874,11 +893,15 @@ function CustomerDashboard() {
                         </label>
                         <label style={filterLabelStyle}>
                             Sort by
-                            <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} style={filterInputStyle}>
-                                <option value="">Newest</option>
+                            <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} style={filterInputStyle}
+                                title="Recommended balances confidence-adjusted ratings, completed bookings and (if you searched near a place) distance">
+                                <option value="">Recommended</option>
+                                <option value="rating">Top rated</option>
+                                <option value="popular">Most booked</option>
+                                {nearOrigin && <option value="distance">Nearest first</option>}
                                 <option value="price_asc">Price: low to high</option>
                                 <option value="price_desc">Price: high to low</option>
-                                <option value="rating">Top rated</option>
+                                <option value="newest">Newest</option>
                             </select>
                         </label>
                         <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", fontWeight: "700", color: "var(--text)", paddingBottom: "8px", cursor: "pointer" }}>
@@ -910,7 +933,9 @@ function CustomerDashboard() {
                             <span style={{ fontSize: "36px" }}><Icon name="Search" /></span>
                             <h3 style={{ marginTop: "12px", color: "var(--text)" }}>No services found</h3>
                             <p style={{ color: "var(--text-3)", fontSize: "14px" }}>
-                                Try selecting another category or clearing your search term.
+                                {nearOrigin
+                                    ? `Nothing within ${radiusKm} km of ${nearOrigin.label}. Try a bigger radius or clear the location.`
+                                    : "Try selecting another category or clearing your search term."}
                             </p>
                             <button
                                 onClick={() => { setSelectedCategory(null); setSearchQuery(""); setMinPrice(""); setMaxPrice(""); setMinRating(""); setVerifiedOnly(false); }}
@@ -928,6 +953,10 @@ function CustomerDashboard() {
                                 Reset Filters
                             </button>
                         </div>
+                    ) : resultsView === "map" ? (
+                        <Suspense fallback={<div style={{ padding: "40px", textAlign: "center", color: "var(--text-3)" }}>Loading map…</div>}>
+                            <ServiceMap services={services} center={nearOrigin} radiusKm={nearOrigin ? radiusKm : null} onBook={handleOpenBookModal} />
+                        </Suspense>
                     ) : (
                         <div className="service-grid">
                             {services.map((srv) => (
@@ -989,6 +1018,8 @@ function CustomerDashboard() {
                                                 </button>
                                             )}
                                         </div>
+
+                                        <ServiceBadges service={srv} />
 
                                         <p style={{
                                             fontSize: "13px",

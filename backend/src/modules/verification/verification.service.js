@@ -1,15 +1,9 @@
-const fs = require("fs");
-const path = require("path");
 const supabase = require("../../config/supabase");
+const storage = require("../../config/storage");
 const notificationService = require("../payments-notifications/notification.service");
 
 const TABLE = "provider_verifications";
-const PRIVATE_DOCS_DIR = path.resolve(__dirname, "../../../private_uploads/documents");
-
-// Uploaded documents themselves stay on private disk storage; only metadata lives in the database
-if (!fs.existsSync(PRIVATE_DOCS_DIR)) {
-  fs.mkdirSync(PRIVATE_DOCS_DIR, { recursive: true });
-}
+// Uploaded documents live in private storage (config/storage.js); only metadata is in the database
 
 async function findByUserId(userId) {
   const { data, error } = await supabase.from(TABLE).select("*").eq("user_id", userId).maybeSingle();
@@ -99,16 +93,17 @@ class VerificationService {
 
     const record = (await findByUserId(userId)) || (await this.startVerification(userId));
     const documents = [...(record.documents || [])];
+    const stored = await storage.saveDocument(file);
 
     // Document metadata without sensitive OCR or raw ID numbers
     const docEntry = {
       id: `doc_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       document_type: documentType.trim() || "Government ID",
       original_name: file.originalname,
-      filename: file.filename,
+      filename: stored.filename,
       mime_type: file.mimetype,
       file_size: file.size,
-      storage_path: path.relative(path.resolve(__dirname, "../../../"), file.path).replace(/\\/g, "/"),
+      storage_path: stored.storagePath,
       uploaded_at: new Date().toISOString()
     };
 
@@ -117,18 +112,8 @@ class VerificationService {
       (d) => d.document_type.toLowerCase() === docEntry.document_type.toLowerCase()
     );
     if (existingDocIdx >= 0) {
-      // Clean up old file if exists
-      let oldFilePath = documents[existingDocIdx].storage_path;
-      if (oldFilePath && !path.isAbsolute(oldFilePath)) {
-        oldFilePath = path.resolve(__dirname, "../../../", oldFilePath);
-      }
-      if (oldFilePath && fs.existsSync(oldFilePath)) {
-        try {
-          fs.unlinkSync(oldFilePath);
-        } catch (e) {
-          console.warn("Could not delete old document file:", e.message);
-        }
-      }
+      // Clean up the replaced file
+      await storage.deleteDocument({ storagePath: documents[existingDocIdx].storage_path });
       documents[existingDocIdx] = docEntry;
     } else {
       documents.push(docEntry);

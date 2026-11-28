@@ -1,0 +1,10 @@
+{
+  "name": "skillnest",
+  "private": true,
+  "description": "SkillNest: Vercel deploys frontend (static) + backend (api/index.js serverless function) together",
+  "engines": { "node": "22.x" },
+  "scripts": {
+    "build": "npm run build --prefix frontend",
+    "test": "npm test --prefix backend"
+  }
+}

@@ -1,8 +1,8 @@
-const fs = require("fs");
-
 /**
  * Checks an uploaded file's first bytes ("magic number"), so a renamed
  * executable or HTML file can't slip through on its extension alone.
+ * Uploads are held in memory (multer memoryStorage), so the check runs on the buffer
+ * before anything is written to disk or object storage.
  */
 const SIGNATURES = {
   jpeg: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
@@ -11,29 +11,16 @@ const SIGNATURES = {
   pdf: (b) => b.toString("ascii", 0, 5) === "%PDF-"
 };
 
-function detectType(filePath) {
-  const fd = fs.openSync(filePath, "r");
-  try {
-    const buf = Buffer.alloc(12);
-    fs.readSync(fd, buf, 0, 12, 0);
-    return Object.keys(SIGNATURES).find((type) => SIGNATURES[type](buf)) || null;
-  } finally {
-    fs.closeSync(fd);
-  }
+function detectType(buffer) {
+  if (!buffer || buffer.length < 12) return null;
+  return Object.keys(SIGNATURES).find((type) => SIGNATURES[type](buffer)) || null;
 }
 
-/** Returns true if the file content is one of `allowed`; otherwise deletes it and returns false */
+/** Returns true if there is no file, or its content is one of `allowed` */
 function verifyUploadedFile(file, allowed) {
-  if (!file?.path) return true;
-  let type = null;
-  try {
-    type = detectType(file.path);
-  } catch {
-    type = null;
-  }
-  if (type && allowed.includes(type)) return true;
-  fs.unlink(file.path, () => {});
-  return false;
+  if (!file) return true;
+  const type = detectType(file.buffer);
+  return Boolean(type && allowed.includes(type));
 }
 
 module.exports = { verifyUploadedFile, detectType };
