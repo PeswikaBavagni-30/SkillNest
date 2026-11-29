@@ -1,11 +1,48 @@
 # SkillNest
 
-SkillNest is a platform for homemaker skill monetisation. Customers book trusted local professionals (cooks, cleaners, beauticians, technicians…), and providers run their business: services, bookings, payments, reviews and customer conversations.
+**A marketplace where homemakers and local professionals (cooks, cleaners, tailors, beauticians, technicians) earn from their skills, and customers book them with trust.**
 
-This repository continues the team project at **[PeswikaBavagni-30/SkillNest](https://github.com/PeswikaBavagni-30/SkillNest)** (upstream `main`, commit `b95c6fa`). The sections below explain what changed since then, and **what testers must do to their own Supabase database** before running this version.
+**Live demo:** https://skillnest-topaz.vercel.app · Payments run in Razorpay **test mode**: no real money.
 
-> **Testers: read [Upgrading your Supabase database](#upgrading-your-supabase-database) first.**
-> This version needs new tables and columns. Until migrations 001–007 are applied, creating bookings, payments, notifications settings and most admin features fail.
+| For customers | For providers | For admins |
+|---|---|---|
+| Find services **near you** on a map, compare confidence-adjusted ratings, book a free slot, pay securely, chat, review | Identity verification, services and portfolio, working hours and days off, accept/reject bookings, earnings dashboard | Review ID documents, moderate reviews, suspend accounts, monitor bookings, delivery logs |
+
+### Highlights
+- **End-to-end booking lifecycle** as a strict state machine (`pending → accepted → confirmed → completed`, with reject and cancel). Every change is recorded with who made it and why, and nobody can mark a booking "confirmed" by hand: only a verified payment does.
+- **Razorpay payments** with server-side amounts, signature verification, idempotent webhooks and automatic refunds on cancellation.
+- **No double booking:** slot checks against working hours, plus a unique database index.
+- **"Near me" map search** (Leaflet + OpenStreetMap, cached geocoding). Provider positions are coarsened to about 1 km and distances are computed from that coarse point, so a home can't be triangulated.
+- **Ranking that resists gaming:** a Bayesian average with a lower-confidence-bound penalty, so one 5★ review doesn't beat 4.8★ from 100 reviews. Earned badges: Top rated, Popular, New, Near you.
+- **Email confirmation** at sign-up with SkillNest-signed, expiring links, plus **email/SMS notifications** (Resend, Twilio) with per-user preferences and daily booking reminders (Vercel Cron).
+- **AI assistant:** a rule engine for exact actions (cancel a booking, post a request), and Claude for everything else, grounded in live catalog data and the platform rules. It works in Hindi/Hinglish and stays on topic.
+- **Security:** rate limits, a 15-minute lockout after 5 failed logins, zod input validation, magic-byte upload checks, private storage for ID documents, a security audit log, no personal data on public endpoints, and suspended (not deleted) accounts.
+
+### Tech stack
+**Frontend:** React 19, Vite, React Router, Leaflet · **Backend:** Node.js, Express 5, zod, Jest + Supertest (52 tests) ·
+**Data:** Supabase (Postgres, Auth, Storage) · **Integrations:** Razorpay, Resend, Twilio, OpenStreetMap Nominatim, Anthropic Claude ·
+**Hosting:** Vercel (static frontend and serverless API on one domain, plus a cron job)
+
+```
+Browser (React) ──/api──▶ Express API on Vercel ──▶ Supabase: Postgres · Auth · Storage
+                                   └──────────────▶ Razorpay · Resend · Twilio · OpenStreetMap · Claude
+```
+
+### Try it
+Open the live demo and register: you'll get a confirmation email. Demo accounts with a completed booking history are kept in `DEMO_ACCOUNTS.local.md` on the maintainer's machine; that file is never committed, because the accounts live in the production database. To run it yourself, see [Running the project](#running-the-project).
+
+```bash
+cd backend && npm test          # 52 automated tests, no database needed
+```
+
+---
+
+## Project history
+
+`skillnest-v2` continues the team project at **[PeswikaBavagni-30/SkillNest](https://github.com/PeswikaBavagni-30/SkillNest)** (upstream `main`, commit `b95c6fa`). The sections below explain what changed since then, and **what to do to your own Supabase database** before running this version.
+
+> **Setting up your own copy? Read [Upgrading your Supabase database](#upgrading-your-supabase-database) first.**
+> This version needs new tables and columns. Until migrations 001–007 are applied, creating bookings, payments, notification settings and most admin features fail.
 
 ---
 
@@ -109,7 +146,7 @@ The admin can open every portal through the **DEV · View as** switcher (bottom-
 ### Checks
 
 ```bash
-cd backend && npm test          # 44 automated tests (Jest + Supertest, no database needed)
+cd backend && npm test          # 52 automated tests (Jest + Supertest, no database needed)
 cd frontend && npm run lint && npm run build
 node backend/scripts/checkDatabase.js   # read-only: connection, missing migrations, storage, row counts
 ```
@@ -130,7 +167,13 @@ vercel deploy --prod      # then add the backend/.env values as Vercel environme
 2. **Map-based search ("Near me").** Use the device location or type an area, pick a radius (2–50 km), and switch between list and map (Leaflet + OpenStreetMap, no API key). Provider areas are geocoded from their saved address (OpenStreetMap Nominatim, cached in `geocode_cache`). **The map never shows an exact home:** positions are rounded to about 1 km with a stable per-provider offset. Existing providers can be backfilled once with `node backend/scripts/backfillCoordinates.js`.
 3. **Ranking and trust badges.** "Recommended" (the new default sort) blends a **confidence-adjusted rating**, completed bookings and, when searching near a place, distance. It uses a Bayesian average plus a lower-confidence-bound penalty, so one 5★ review no longer outranks 4.8★ from 100 reviews. Badges are earned: *Top rated* (≥5 reviews, high adjusted rating), *Popular* (≥10 completed bookings), *New* (listed in the last 3 weeks: a small discovery boost so new providers get a chance), and *Near you* (≤3 km). New sorts: Most booked, Nearest first.
 
+4. **Email confirmation at sign-up.** New accounts must open a SkillNest-signed confirmation link (24 h) before logging in; **Resend confirmation email** is on the login page. (Supabase magic links were not used: verifying one on an unconfirmed account wipes its password.)
+5. **Smarter assistant.** Actions (cancel a booking, post a request, my bookings) stay rule-based. Other questions are answered by Claude (`ANTHROPIC_API_KEY`, default model `claude-opus-5-5` at low effort, server-side refusal fallback), grounded in the matched catalog entries (verified providers only), the user's recent bookings and the platform rules, with on-topic, multilingual answers. Without the key, improved rule answers cover prices, refunds, safety, "what is SkillNest" and Hindi/Hinglish service words.
+
 ### Bugs fixed
+- The assistant suggested services from **unverified** providers (who can't take bookings) and stated wrong facts ("DigiLocker & selfie liveness" checks, "no real money is charged", "immediate refunds").
+- Sign-up confirmation: accounts confirmed through the first implementation ended up without a password, and "resend confirmation" wiped passwords. Both were found by the end-to-end test and fixed.
+- Login used to let unconfirmed accounts in.
 - **Privacy: public endpoints leaked home addresses.** `GET /api/location/provider/:id` (no login) returned **any user's** full home record (street address, pincode, coordinates), customers included. The public service listing also returned each provider's full home record, and for providers without a structured location, their street address in the `city` field. Both now return city and state only, and only for providers.
 - The backend crashed at startup on read-only hosts (Vercel), because upload folders were created at import time.
 - Uploads were stored on the server's local disk, so they were lost on redeploys and on any multi-instance host.
@@ -140,7 +183,7 @@ vercel deploy --prod      # then add the backend/.env values as Vercel environme
 - Replacing a service photo left the old file behind in storage.
 - "Top rated" sorted by raw average rating (see ranking above).
 - `backend/package-lock.json` was out of sync with `package.json`, so `npm ci` (CI and deploy installs) failed.
-- The outdated manual `backend/test_*.js` scripts were replaced with an automated Jest + Supertest suite (`npm test` in `backend`, 44 tests).
+- The outdated manual `backend/test_*.js` scripts were replaced with an automated Jest + Supertest suite (`npm test` in `backend`, 52 tests).
 
 ## What changed compared to upstream
 

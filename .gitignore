@@ -61,3 +61,6 @@ backend/data/
 
 # Vercel CLI link
 .vercel
+
+# Local-only notes and demo credentials (never commit)
+*.local.md

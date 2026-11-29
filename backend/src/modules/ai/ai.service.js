@@ -1,5 +1,15 @@
 const supabase = require("../../config/supabase");
 const reviewService = require("../reviews/review.service");
+const llm = require("./ai.llm");
+
+// Hindi / Hinglish words people use for SkillNest's services -> English search words
+const SYNONYMS = {
+  chahiye: "need", chaiye: "need", safai: "clean", saaf: "clean", jhadu: "clean", pocha: "clean",
+  darzi: "tailor", silai: "stitch", khana: "cook", rasoi: "cook", bawarchi: "cook", rasoiya: "cook",
+  parlour: "beaut", parlor: "beaut", sundar: "beaut", mehendi: "mehndi", mistri: "repair",
+  bijli: "electric", nal: "plumb", dhobi: "laundry", kapde: "laundry"
+};
+const normaliseQuery = (q) => q.split(/\s+/).map((w) => SYNONYMS[w.replace(/[^a-z]/g, "")] || w).join(" ");
 
 // Filler words ignored when matching a query against the service catalog
 const STOP_WORDS = new Set([
@@ -65,18 +75,26 @@ class AIService {
       throw new Error("Message cannot be empty.");
     }
 
-    const query = message.trim().toLowerCase();
+    const query = normaliseQuery(message.trim().toLowerCase());
 
     // 1. Fetch live platform context
     const { data: categories } = await supabase
       .from("service_categories")
       .select("category_id, category_name, description");
 
-    const { data: services } = await supabase
+    let { data: services } = await supabase
       .from("services")
       .select("service_id, service_name, description, price, duration_minutes, location, availability, provider_id, service_categories(category_name)")
       .eq("availability", true)
       .limit(200);
+    const providerIds = [...new Set((services || []).map((s) => s.provider_id))];
+    const { data: providers } = providerIds.length
+      ? await supabase.from("users").select("user_id, full_name, is_verified").in("user_id", providerIds)
+      : { data: [] };
+    const providerById = Object.fromEntries((providers || []).map((pr) => [pr.user_id, pr]));
+    // Unverified providers can't take bookings, and the public listing hides them: so does the assistant
+    services = (services || []).filter((s) => providerById[s.provider_id]?.is_verified)
+      .map((s) => ({ ...s, provider_name: providerById[s.provider_id]?.full_name }));
 
     // 2. Rank services by how many search terms they match
     const terms = searchTerms(query);
@@ -155,12 +173,13 @@ class AIService {
       }
     }
     // INTENT: Payments & refunds
-    else if (includesAny(query, ["payment", "pay ", "pay?", "refund", "upi", "invoice"]) || query === "pay") {
+    else if (includesAny(query, ["payment", "pay ", "pay?", "refund", "upi", "invoice", "money back", "didn't show", "didnt show", "no show", "not come"]) || query === "pay") {
       reply = `**Payments on SkillNest:**\n\n` +
         `• Payment is requested only after a provider **accepts** your booking.\n` +
         `• Open **My Service Bookings** in your Customer Dashboard and click **Pay Now** on an accepted booking.\n` +
-        `• SkillNest currently uses a secure **test payment gateway**, so no real money is charged.\n` +
-        `• If a booking is **declined or cancelled** after payment, the refund is issued automatically.\n` +
+        `• Payments go through **Razorpay** (cards, UPI, netbanking); the amount is set by SkillNest, never by the browser.\n` +
+        `• If a **paid** booking is cancelled (by you or the provider), a **full refund** is issued automatically to your original payment method; banks usually take 5-7 working days.\n` +
+        `• Provider didn't show up? **Cancel the booking** (refund is automatic) and report it via **Help**.\n` +
         `• You'll get a notification (bell icon) for every payment and refund update.`;
       suggestedActions = ["Show my bookings", "How do I book a service?", "Find tailoring services"];
     }
@@ -177,9 +196,9 @@ class AIService {
     else if (includesAny(query, ["verif", "kyc", "aadhaar", "badge", "digilocker"])) {
       reply = `**Identity & KYC Verification for Providers:**\n\n` +
         `• SkillNest features an authorized identity verification system to build marketplace trust.\n` +
-        `• In Provider Mode, click the **"Verify Identity"** button in your navigation or dashboard banner.\n` +
-        `• Verification is completed through an authorized KYC provider (with DigiLocker & selfie liveness checks).\n` +
-        `• SkillNest never stores sensitive government document numbers unnecessarily.\n` +
+        `• In Provider Mode, open **Verify Identity** and upload a government ID (Aadhaar, PAN, voter ID: PDF, JPEG or PNG up to 4 MB).\n` +
+        `• A SkillNest admin reviews it, usually within a day, and you're notified of the result.\n` +
+        `• Documents are stored privately: only admins can open them, and they're never shown publicly.\n` +
         `• Once verified, your provider profile and service listings display the green **✓ Identity Verified** badge, ` +
         `which helps customers choose you with confidence.`;
       suggestedActions = ["Switch to Provider Mode", "How do I add a service?", "How do I add portfolio items?"];
@@ -242,8 +261,8 @@ class AIService {
         `1. Browse services or ask me to find one (e.g. "Find a plumber").\n` +
         `2. Click **"Book Now"**, select your preferred date, time, and address.\n` +
         `3. The provider will review and accept your booking.\n` +
-        `4. Once accepted, you can pay securely using our test payment gateway.\n` +
-        `5. If your booking is cancelled or declined, refunds are issued immediately!`;
+        `4. Once accepted, pay securely from **My Bookings** (Razorpay); the booking is then **confirmed**.\n` +
+        `5. After the visit the provider marks it completed, and you can leave a review. Cancelling a paid booking refunds you automatically.`;
       suggestedActions = ["How do payments work?", "Browse all categories", "Post a Custom Service Request"];
     }
     // INTENT: Browse categories
@@ -271,13 +290,32 @@ class AIService {
       if (matchedServices.length > 0) {
         showServiceCards = true;
         const shown = Math.min(matchedServices.length, 3);
-        reply = `I found ${shown} matching service${shown === 1 ? "" : "s"} on SkillNest. Tap **Book** on a card to pick a time. If none fit, you can post a **Custom Service Request**!`;
+        const priceList = matchedServices.slice(0, shown).map((m) => `• **${m.service_name}**: ₹${m.price}${m.duration_minutes ? ` (${m.duration_minutes} min)` : ""}${m.location ? `, ${m.location}` : ""}`).join("\n");
+        reply = `I found ${shown} matching service${shown === 1 ? "" : "s"} on SkillNest:\n\n${priceList}\n\nTap **Book** on a card to pick a time. If none fit, you can post a **Custom Service Request**!`;
 
         suggestedActions = ["Post a Custom Service Request", "Browse all categories", "How do I book a service?"];
       } else {
         reply = `I couldn't find an exact pre-listed service for "${message}". However, you can create a **Custom Service Request**! Describe your requirement, budget, and preferred date, and verified local providers will submit custom price quotes for you.`;
         suggestedActions = ["Post a Custom Service Request", "Browse all categories", "Contact support"];
       }
+    }
+    // INTENT: What is SkillNest / who are you
+    else if (includesAny(query, ["what is skillnest", "about skillnest", "who are you", "what are you", "what is this"])) {
+      reply = "**SkillNest** connects you with trusted local professionals (cooks, cleaners, tailors, beauticians, technicians), many of them homemakers earning from their skills.\n\n" +
+        "• Every provider's identity is checked before they can take bookings.\n" +
+        "• You book a time slot, pay after the provider accepts, chat with them, and review the job afterwards.\n" +
+        "• I'm the SkillNest assistant: I can find services, explain bookings and payments, and cancel bookings or post requests for you.";
+      suggestedActions = ["Find services near me", "How do I book a service?", "How do I become a provider?"];
+    }
+    // INTENT: Safety, privacy, data
+    else if (includesAny(query, ["safe", "privacy", "my data", "secure", "trust", "fraud", "scam"])) {
+      reply = "**Your safety and privacy on SkillNest:**\n\n" +
+        "• Providers must pass an ID check reviewed by an admin before they can list services.\n" +
+        "• Public pages never show a provider's phone, email or home address; map locations are approximate (about 1 km).\n" +
+        "• Payments run through Razorpay; SkillNest never sees or stores your card details, and will never ask for your OTP.\n" +
+        "• Reviews can be reported, and accounts that break the rules are suspended.\n" +
+        "• In an emergency, call **112** first, then report it via **Help**.";
+      suggestedActions = ["How does verification work?", "How do payments work?", "Contact support"];
     }
     // DEFAULT: Helpful overview
     else {
@@ -296,6 +334,26 @@ class AIService {
         "How does verification work?",
         "Post a Custom Service Request"
       ];
+    }
+
+    const isAction = wantsCancel || Boolean(requestDraft);
+    if (!isAction && llm.available()) {
+      let recentBookings = [];
+      if (user) {
+        const { data: bData } = await supabase
+          .from("bookings")
+          .select("booking_date, booking_time, status, services(service_name)")
+          .or(`customer_id.eq.${user.id},provider_id.eq.${user.id}`)
+          .order("created_at", { ascending: false })
+          .limit(5);
+        recentBookings = bData || [];
+      }
+      const ratingsAll = await reviewService.getRatingsForServices(
+        (matchedServices.length ? matchedServices : services || []).slice(0, 8).map((sv) => sv.service_id));
+      const context = (matchedServices.length ? matchedServices : services || []).slice(0, 8)
+        .map((sv) => ({ ...sv, ...(ratingsAll[sv.service_id] || {}) }));
+      const smart = await llm.answer({ message, history, user, services: context, categories, bookings: recentBookings });
+      if (smart) reply = smart;
     }
 
     const topMatches = showServiceCards ? matchedServices.slice(0, 3) : [];
