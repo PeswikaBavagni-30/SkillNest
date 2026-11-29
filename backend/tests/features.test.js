@@ -181,3 +181,34 @@ describe("reminders", () => {
     expect((await request(app).get("/api/location/geocode?q=x")).status).toBe(400);
   });
 });
+
+describe("email confirmation links", () => {
+  const jwt = require("jsonwebtoken");
+  const conf = require("../src/modules/auth/emailConfirmation");
+
+  test("link carries a signed, single-purpose, expiring token", () => {
+    const link = conf.confirmationLink("11111111-1111-1111-1111-111111111111", "a@b.co");
+    const token = decodeURIComponent(new URL(link).searchParams.get("token"));
+    const claims = jwt.verify(token, process.env.JWT_SECRET);
+    expect(claims.purpose).toBe("email-confirm");
+    expect(claims.exp - claims.iat).toBe(24 * 3600);
+    expect(new URL(link).pathname).toBe("/api/auth/confirm-email");
+  });
+
+  test("forged, wrong-purpose and expired tokens are rejected", async () => {
+    expect(await conf.confirmEmail("not-a-token")).toBe("invalid");
+    const session = jwt.sign({ sub: "x", email: "a@b.co" }, process.env.JWT_SECRET);
+    expect(await conf.confirmEmail(session)).toBe("invalid"); // a login token can't confirm an email
+    const forged = jwt.sign({ purpose: "email-confirm", sub: "x", email: "a@b.co" }, "other-secret");
+    expect(await conf.confirmEmail(forged)).toBe("invalid");
+    const expired = jwt.sign({ purpose: "email-confirm", sub: "x", email: "a@b.co", exp: 1 }, process.env.JWT_SECRET);
+    expect(await conf.confirmEmail(expired)).toBe("expired");
+  });
+
+  test("confirm endpoint redirects to the login page with the outcome", async () => {
+    const app = require("../src/app").createApp();
+    const res = await request(app).get("/api/auth/confirm-email?token=garbage");
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toMatch(/\/login\?confirm_error=invalid$/);
+  });
+});

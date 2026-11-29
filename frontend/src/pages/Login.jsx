@@ -24,8 +24,18 @@ function Login() {
   const [needsConfirmation, setNeedsConfirmation] = useState(false);
   const [resendState, setResendState] = useState("");
 
-  // The confirmation link lands here with Supabase's result in the URL fragment.
-  // Show a friendly message and strip the tokens from the address bar.
+  // ?confirm_error=expired|invalid comes from the backend's confirmation link handler
+  useEffect(() => {
+    const failure = searchParams.get("confirm_error");
+    if (!failure) return;
+    setSuccess("");
+    setError(failure === "expired"
+      ? "That confirmation link has expired. Enter your email below and resend a new one."
+      : "That confirmation link isn't valid. Enter your email below and resend a new one.");
+    setNeedsConfirmation(true);
+  }, [searchParams]);
+
+  // Older links may land here with a result in the URL fragment: show it and clean the address bar.
   useEffect(() => {
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
     if (!hash.toString()) return;

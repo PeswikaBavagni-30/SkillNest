@@ -29,6 +29,16 @@ router.post("/login", validate(schemas.login), login);
 
 // Logout: revokes the session behind the token (SDD POST /auth/logout)
 router.post("/logout", optionalAuth, logout);
+// Confirmation link from the sign-up email: confirms, then sends the browser to the login page
+router.get("/confirm-email", async (req, res) => {
+  const { confirmEmail } = require("../modules/auth/emailConfirmation");
+  const { FRONTEND_URL } = require("../config/env");
+  const outcome = await confirmEmail(req.query.token);
+  res.set("Cache-Control", "no-store");
+  return res.redirect(302, outcome === "confirmed"
+    ? `${FRONTEND_URL}/login?confirmed=1`
+    : `${FRONTEND_URL}/login?confirm_error=${outcome}`);
+});
 // Re-send the account confirmation link (rate limited like the other credential endpoints)
 router.post("/resend-confirmation", resendConfirmationEmail);
 
