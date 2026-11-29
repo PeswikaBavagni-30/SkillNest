@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { API_BASE_URL } from "../config";
@@ -16,14 +16,57 @@ function Login() {
   const [error, setError] = useState("");
   const [searchParams] = useSearchParams();
   const [success, setSuccess] = useState(
-    searchParams.get("reason") === "idle" ? "You were signed out after 30 minutes of inactivity. Please sign in again." : ""
+    searchParams.get("reason") === "idle" ? "You were signed out after 30 minutes of inactivity. Please sign in again."
+      : searchParams.get("confirmed") === "1" ? "Your email is confirmed. You can log in now." : ""
   );
   const [loading, setLoading] = useState(false);
+  // Shown when the account exists but its email hasn't been confirmed yet
+  const [needsConfirmation, setNeedsConfirmation] = useState(false);
+  const [resendState, setResendState] = useState("");
+
+  // The confirmation link lands here with Supabase's result in the URL fragment.
+  // Show a friendly message and strip the tokens from the address bar.
+  useEffect(() => {
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    if (!hash.toString()) return;
+    if (hash.get("error")) {
+      const expired = /expired|invalid/i.test(hash.get("error_description") || hash.get("error_code") || "");
+      setSuccess("");
+      setError(expired
+        ? "That confirmation link has expired or was already used. Enter your email below and resend a new one."
+        : "We couldn't confirm your email with that link. Please resend a new one.");
+      setNeedsConfirmation(true);
+    } else if (hash.get("access_token")) {
+      setSuccess("Your email is confirmed. You can log in now.");
+    }
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  }, []);
+
+  const resendConfirmation = async () => {
+    if (!email.trim()) {
+      setResendState("Enter your email address above first.");
+      return;
+    }
+    setResendState("Sending…");
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/auth/resend-confirmation`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim() })
+      });
+      const data = await res.json();
+      setResendState(data.message || (res.ok ? "Sent." : "Could not send the email."));
+    } catch {
+      setResendState("Unable to reach SkillNest. Please try again.");
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
     setSuccess("");
+    setNeedsConfirmation(false);
+    setResendState("");
 
     if (!email.trim() || !password) {
       setError("Please enter both email and password.");
@@ -48,6 +91,7 @@ function Login() {
 
       if (!response.ok || !data.success) {
         setError(data.message || "Invalid email or password.");
+        if (data.code === "EMAIL_NOT_VERIFIED") setNeedsConfirmation(true);
       } else {
         // Store authenticated session via AuthContext
         loginUser(data.user, data.session?.access_token || "");
@@ -130,6 +174,16 @@ function Login() {
         {error && (
           <div className="auth-alert auth-alert-error">
             <Icon name="TriangleAlert" /> {error}
+          </div>
+        )}
+        {needsConfirmation && (
+          <div className="confirm-help" style={{ margin: "10px 0", fontSize: "13px", lineHeight: 1.5 }}>
+            Didn't get the email? Check your spam folder, or{" "}
+            <button type="button" onClick={resendConfirmation}
+              style={{ background: "none", border: "none", padding: 0, color: "#b45309", fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}>
+              resend the confirmation email
+            </button>.
+            {resendState && <div style={{ marginTop: "6px" }} role="status">{resendState}</div>}
           </div>
         )}
 

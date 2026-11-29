@@ -6,6 +6,7 @@ const {
   registerUser,
   login,
   logout,
+  resendConfirmationEmail,
   forgotPassword,
   resetPassword,
   updateProfile,
@@ -28,6 +29,8 @@ router.post("/login", validate(schemas.login), login);
 
 // Logout: revokes the session behind the token (SDD POST /auth/logout)
 router.post("/logout", optionalAuth, logout);
+// Re-send the account confirmation link (rate limited like the other credential endpoints)
+router.post("/resend-confirmation", resendConfirmationEmail);
 
 // Forgot Password recovery initiation (Requirement 9)
 router.post("/forgot-password", forgotPassword);

@@ -57,7 +57,7 @@ function createApp() {
 
   // Rate limits: strict on credential endpoints, generous elsewhere
   app.use("/api", apiLimiter);
-  app.use(["/api/auth/login", "/api/auth/register", "/api/auth/forgot-password", "/api/auth/reset-password", "/api/account/email", "/api/account/password"], authLimiter);
+  app.use(["/api/auth/login", "/api/auth/register", "/api/auth/forgot-password", "/api/auth/reset-password", "/api/auth/resend-confirmation", "/api/account/email", "/api/account/password"], authLimiter);
 
   // Mount API routes
   app.use("/api/auth", authRoutes);

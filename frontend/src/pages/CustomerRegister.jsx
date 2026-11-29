@@ -85,9 +85,12 @@ function CustomerRegister() {
         setError(data.message || "Registration failed. Please try again.");
       } else {
         setSuccess(data.message || "Registration successful! Redirecting to login...");
-        setTimeout(() => {
-          navigate("/login");
-        }, 2000);
+        // When email confirmation is required, keep the "check your inbox" message on screen
+        if (!data.confirmation_required) {
+          setTimeout(() => {
+            navigate("/login");
+          }, 2000);
+        }
       }
     } catch {
       setError("Unable to connect to SkillNest server. Please ensure the backend is running.");

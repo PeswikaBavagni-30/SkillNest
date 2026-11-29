@@ -9,6 +9,7 @@ const { verifyPassword } = require("../config/supabaseAuth");
 const locationService = require("../modules/location/location.service");
 const dualRoleService = require("../modules/auth/dualRole.service");
 const travelService = require("../modules/location/travel.service");
+const emailConfirmation = require("../modules/auth/emailConfirmation");
 
 // Saves the inter-city opt-in chosen at provider registration; never blocks sign-up
 const saveTravelPreferenceFromSignup = async (providerId, body) => {
@@ -150,39 +151,19 @@ const registerCustomer = async (req, res) => {
       });
     }
 
-    // Step 1: Create user in Supabase Auth
+    // Step 1: Create the (unconfirmed) Supabase Auth account and email the confirmation link
     let userId = null;
-    const { data: authData, error: authError } = await supabase.auth.signUp({
-      email: normalizedEmail,
-      password: password,
-      options: {
-        data: {
-          full_name: name.trim(),
-          role: "customer"
-        }
-      }
-    });
-
-    if (authError) {
-      if (authError.message?.toLowerCase().includes("rate limit") || authError.status === 429) {
-        // Never create a profile without a Supabase Auth account: it would have no password to log in with
-        return res.status(429).json({
-          success: false,
-          message: "Too many sign-ups right now. Please wait a minute and try again."
-        });
-      } else if (authError.code === "email_address_invalid" || /email.*invalid|invalid.*email/i.test(authError.message || "")) {
-        return res.status(400).json({
-          success: false,
-          message: "Please enter a valid email address (e.g. name@example.com)."
-        });
-      } else {
-        return res.status(400).json({
-          success: false,
-          message: authError.message
-        });
-      }
-    } else {
-      userId = authData.user?.id;
+    let confirmation = { confirmationRequired: false, confirmationSent: false };
+    try {
+      confirmation = await emailConfirmation.createAccount({
+        email: normalizedEmail,
+        password,
+        name: name.trim(),
+        metadata: { role: "customer" }
+      });
+      userId = confirmation.userId;
+    } catch (authErr) {
+      return res.status(authErr.status || 400).json({ success: false, code: authErr.code, message: authErr.message });
     }
 
     if (!userId) {
@@ -214,9 +195,10 @@ const registerCustomer = async (req, res) => {
           message: "An account with this email already exists. Please log in."
         });
       }
+      await emailConfirmation.removeAccount(userId);
       return res.status(500).json({
         success: false,
-        message: "Auth account created, but profile setup failed."
+        message: "Could not finish creating your account. Please try again."
       });
     }
 
@@ -236,7 +218,12 @@ const registerCustomer = async (req, res) => {
 
     return res.status(201).json({
       success: true,
-      message: "Customer registration successful! You can now log in.",
+      message: confirmation.confirmationRequired
+        ? (confirmation.confirmationSent
+          ? `We've sent a confirmation link to ${profile.email}. Open it to activate your account, then log in.`
+          : "Your account was created, but we couldn't send the confirmation email. Use \"Resend confirmation email\" on the login page.")
+        : "Customer registration successful! You can now log in.",
+      confirmation_required: confirmation.confirmationRequired,
       user: {
         id: profile.user_id,
         name: profile.full_name,
@@ -348,41 +335,19 @@ const registerProvider = async (req, res) => {
       });
     }
 
-    // Step 1: Create user in Supabase Auth
+    // Step 1: Create the (unconfirmed) Supabase Auth account and email the confirmation link
     let userId = null;
-    const { data: authData, error: authError } = await supabase.auth.signUp({
-      email: normalizedEmail,
-      password: password,
-      options: {
-        data: {
-          full_name: name.trim(),
-          role: "provider",
-          profession: profession || null,
-          experience: experience || null
-        }
-      }
-    });
-
-    if (authError) {
-      if (authError.message?.toLowerCase().includes("rate limit") || authError.status === 429) {
-        // Never create a profile without a Supabase Auth account: it would have no password to log in with
-        return res.status(429).json({
-          success: false,
-          message: "Too many sign-ups right now. Please wait a minute and try again."
-        });
-      } else if (authError.code === "email_address_invalid" || /email.*invalid|invalid.*email/i.test(authError.message || "")) {
-        return res.status(400).json({
-          success: false,
-          message: "Please enter a valid email address (e.g. name@example.com)."
-        });
-      } else {
-        return res.status(400).json({
-          success: false,
-          message: authError.message
-        });
-      }
-    } else {
-      userId = authData.user?.id;
+    let confirmation = { confirmationRequired: false, confirmationSent: false };
+    try {
+      confirmation = await emailConfirmation.createAccount({
+        email: normalizedEmail,
+        password,
+        name: name.trim(),
+        metadata: { role: "provider", profession: profession || null, experience: experience || null }
+      });
+      userId = confirmation.userId;
+    } catch (authErr) {
+      return res.status(authErr.status || 400).json({ success: false, code: authErr.code, message: authErr.message });
     }
 
     if (!userId) {
@@ -414,9 +379,10 @@ const registerProvider = async (req, res) => {
           message: "An account with this email already exists. Please log in."
         });
       }
+      await emailConfirmation.removeAccount(userId);
       return res.status(500).json({
         success: false,
-        message: "Auth account created, but profile setup failed."
+        message: "Could not finish creating your account. Please try again."
       });
     }
 
@@ -437,7 +403,12 @@ const registerProvider = async (req, res) => {
 
     return res.status(201).json({
       success: true,
-      message: "Provider registration successful! Your verification application is pending review.",
+      message: confirmation.confirmationRequired
+        ? (confirmation.confirmationSent
+          ? `We've sent a confirmation link to ${profile.email}. Open it to activate your account, then log in.`
+          : "Your account was created, but we couldn't send the confirmation email. Use \"Resend confirmation email\" on the login page.")
+        : "Provider registration successful! Your verification application is pending review.",
+      confirmation_required: confirmation.confirmationRequired,
       user: {
         id: profile.user_id,
         name: profile.full_name,
@@ -456,6 +427,27 @@ const registerProvider = async (req, res) => {
       message: "Internal server error during provider registration.",
     });
   }
+};
+
+/**
+ * Resend confirmation email
+ * POST /api/auth/resend-confirmation { email }
+ * Same answer whether or not the account exists (no account discovery).
+ */
+const resendConfirmationEmail = async (req, res) => {
+  const email = String(req.body?.email || "").toLowerCase().trim();
+  if (validateEmail(email)) {
+    return res.status(400).json({ success: false, message: "Please enter a valid email address." });
+  }
+  try {
+    await emailConfirmation.resendConfirmation(email);
+  } catch (err) {
+    console.error("resendConfirmationEmail error:", err.message);
+  }
+  return res.json({
+    success: true,
+    message: "If that account exists and isn't confirmed yet, we've sent a new confirmation link. Check your inbox and spam folder."
+  });
 };
 
 /**
@@ -517,22 +509,13 @@ const login = async (req, res) => {
       // Supabase only reports email_not_confirmed after the password has been verified,
       // so this is the one error that still proves the user knows the password.
       if (authError.code === "email_not_confirmed") {
-        const { data: unverifiedProfile } = await supabase
-          .from("users")
-          .select("*")
-          .eq("email", normalizedEmail)
-          .single();
-
-        if (unverifiedProfile) {
-          // Policy: unconfirmed emails may still log in
-          profile = unverifiedProfile;
-        } else {
-          return res.status(403).json({
-            success: false,
-            code: "EMAIL_NOT_VERIFIED",
-            message: "Please verify your email address before logging in. Check your inbox for the confirmation link."
-          });
-        }
+        // Policy: an account must confirm its email before it can sign in
+        // (this used to let unconfirmed accounts in)
+        return res.status(403).json({
+          success: false,
+          code: "EMAIL_NOT_VERIFIED",
+          message: "Please confirm your email address before logging in. Check your inbox for the confirmation link."
+        });
       } else {
         // Any other failure (wrong password, unknown email, Supabase unreachable) is a failed login.
         // Never fall back to a profile lookup: that would log anyone in without a password.
@@ -552,6 +535,16 @@ const login = async (req, res) => {
           success: false,
           code: "ACCOUNT_SUSPENDED",
           message: "Your account has been suspended. Please contact SkillNest support."
+        });
+      }
+
+      // Projects with "Confirm email" switched off in Supabase still return a session for
+      // unconfirmed users, so check the confirmation ourselves
+      if (emailConfirmation.confirmationRequired() && !emailConfirmation.isConfirmed(authData.user)) {
+        return res.status(403).json({
+          success: false,
+          code: "EMAIL_NOT_VERIFIED",
+          message: "Please confirm your email address before logging in. Check your inbox for the confirmation link."
         });
       }
 
@@ -936,6 +929,7 @@ module.exports = {
   registerUser,
   login,
   logout,
+  resendConfirmationEmail,
   validatePasswordPolicy,
   validateEmail,
   forgotPassword,

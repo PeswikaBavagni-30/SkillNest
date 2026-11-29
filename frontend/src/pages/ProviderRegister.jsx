@@ -129,9 +129,12 @@ function ProviderRegister() {
           data.message ||
           "Registration submitted! Your provider account is pending verification. Redirecting to login..."
         );
-        setTimeout(() => {
-          navigate("/login");
-        }, 2500);
+        // When email confirmation is required, keep the "check your inbox" message on screen
+        if (!data.confirmation_required) {
+          setTimeout(() => {
+            navigate("/login");
+          }, 2500);
+        }
       }
     } catch {
       setError("Unable to connect to SkillNest server. Please ensure the backend is running.");
