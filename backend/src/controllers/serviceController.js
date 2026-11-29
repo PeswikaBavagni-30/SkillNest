@@ -222,10 +222,13 @@ const getServices = async (req, res) => {
     const coords = await providerCoordinates(filteredServices);
     filteredServices = filteredServices.map((s) => {
       const c = coords[s.provider_id];
+      const point = c ? geo.publicPoint(s.provider_id, c.lat, c.lng) : null;
       return {
         ...s,
-        map_point: c ? geo.publicPoint(s.provider_id, c.lat, c.lng) : null,
-        distance_km: c && origin ? Math.round(geo.distanceKm(origin, c) * 10) / 10 : null
+        map_point: point,
+        // Measured from the coarsened public point, never the real coordinates: exact
+        // distances from a few search locations would let anyone triangulate a home.
+        distance_km: point && origin ? Math.max(0.5, Math.round(geo.distanceKm(origin, point) * 2) / 2) : null
       };
     });
     if (origin && radius > 0) {
