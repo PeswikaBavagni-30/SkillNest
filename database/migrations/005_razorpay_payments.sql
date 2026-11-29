@@ -17,7 +17,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_razorpay_order ON payments(razorpa
 -- Payment status is one of these four values
 DO $$
 BEGIN
-    UPDATE payments SET payment_status = lower(payment_status);
+    -- Some databases created payment_status as an enum type instead of VARCHAR (schema.sql).
+    -- An enum can't be lower()-ed and may lack 'failed'/'refunded', which the payment code
+    -- writes, so convert it to text first (values are kept).
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'payments' AND column_name = 'payment_status' AND data_type = 'USER-DEFINED'
+    ) THEN
+        ALTER TABLE payments ALTER COLUMN payment_status DROP DEFAULT;
+        ALTER TABLE payments ALTER COLUMN payment_status TYPE VARCHAR(20) USING payment_status::text;
+        ALTER TABLE payments ALTER COLUMN payment_status SET DEFAULT 'pending';
+    END IF;
+    UPDATE payments SET payment_status = lower(payment_status::text);
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_payments_status') THEN
         ALTER TABLE payments ADD CONSTRAINT chk_payments_status
             CHECK (payment_status IN ('pending', 'success', 'failed', 'refunded'));

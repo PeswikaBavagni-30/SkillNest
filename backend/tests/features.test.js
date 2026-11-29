@@ -72,6 +72,9 @@ describe("map geography", () => {
     expect(geo.validCoords(12.9, 77.6)).toBe(true);
     expect(geo.validCoords(NaN, 77.6)).toBe(false);
     expect(geo.validCoords(120, 77.6)).toBe(false);
+    // regression: Number(null) === 0 placed providers without coordinates at (0, 0)
+    expect(geo.validCoords(geo.toCoord(null), geo.toCoord(null))).toBe(false);
+    expect(geo.validCoords(0, 0)).toBe(false);
   });
 });
 

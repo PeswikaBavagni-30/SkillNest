@@ -44,7 +44,7 @@ SET status = 'confirmed', updated_at = NOW()
 WHERE b.status = 'accepted'
   AND EXISTS (
       SELECT 1 FROM payments p
-      WHERE p.booking_id = b.booking_id AND lower(p.payment_status) = 'success'
+      WHERE p.booking_id = b.booking_id AND lower(p.payment_status::text) = 'success'
   );
 
 -- 3. No double booking of a provider's slot -----------------------

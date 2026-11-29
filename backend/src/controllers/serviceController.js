@@ -38,7 +38,7 @@ const providerCoordinates = async (services) => {
     const pid = s.provider_id;
     if (!pid || pid in coords) continue;
     const home = s._home;
-    if (home && geo.validCoords(Number(home.latitude), Number(home.longitude))) {
+    if (home && geo.validCoords(geo.toCoord(home.latitude), geo.toCoord(home.longitude))) {
       coords[pid] = { lat: Number(home.latitude), lng: Number(home.longitude) };
       continue;
     }
@@ -125,7 +125,7 @@ const getServices = async (req, res) => {
       category_id, search, provider_id, available_only, city, state, pincode,
       min_price, max_price, min_rating, verified_only, sort, lat, lng, radius_km
     } = req.query;
-    const origin = geo.validCoords(Number(lat), Number(lng)) && lat !== "" && lng !== ""
+    const origin = geo.validCoords(geo.toCoord(lat), geo.toCoord(lng))
       ? { lat: Number(lat), lng: Number(lng) }
       : null;
     const radius = Math.min(Math.max(Number(radius_km) || 0, 0), 100);

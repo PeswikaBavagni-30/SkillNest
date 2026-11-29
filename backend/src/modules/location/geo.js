@@ -38,7 +38,11 @@ function publicPoint(providerId, lat, lng) {
   };
 }
 
-const validCoords = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+// (0, 0) is "Null Island" in the Atlantic: it only ever comes from a null/empty value turned into 0
+const validCoords = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+  && !(lat === 0 && lng === 0);
+/** Number() turns null/"" into 0, which looks like a real coordinate: treat those as missing */
+const toCoord = (v) => (v === null || v === undefined || v === "" ? NaN : Number(v));
 
 /**
  * Place text -> { lat, lng, display_name } or null. `allowNetwork: false` only uses the cache
@@ -96,7 +100,11 @@ const placeQueries = (loc) => {
     loc.pincode && parts(loc.area, loc.pincode, loc.city),
     parts(loc.area, loc.city, loc.state),
     parts(loc.city, loc.state),
-    loc.city
+    loc.city,
+    // free-text locations ("Anamudi Hostel, IIIT Kottayam"): drop the most specific part
+    // until something is found, so the service still lands in the right town
+    ...String(loc.city || "").split(",").map((x) => x.trim()).filter(Boolean)
+      .map((_, i, all) => all.slice(i + 1).join(", ")).filter(Boolean)
   ].filter(Boolean);
 };
 
@@ -108,4 +116,4 @@ async function geocodeLocation(loc, opts) {
   return null;
 }
 
-module.exports = { geocode, geocodeLocation, distanceKm, publicPoint, normalizeQuery, validCoords, placeQueries };
+module.exports = { toCoord, geocode, geocodeLocation, distanceKm, publicPoint, normalizeQuery, validCoords, placeQueries };
