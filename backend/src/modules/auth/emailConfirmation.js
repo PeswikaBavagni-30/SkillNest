@@ -76,17 +76,26 @@ async function createAccount({ email, password, name, metadata = {} }) {
     return { userId: data.user.id, confirmationSent: false, confirmationRequired: false };
   }
 
-  const { data, error } = await admin.auth.admin.generateLink({
-    type: "signup",
-    email,
-    password,
-    options: { data: { full_name: name, ...metadata }, redirectTo: redirectTo() }
+  // 1) the account with its password, unconfirmed. (generateLink({ type: "signup", password })
+  //    created users WITHOUT a usable password, found in end-to-end testing: nobody could log in.)
+  const { data: created, error } = await admin.auth.admin.createUser({
+    email, password, email_confirm: false, user_metadata: { full_name: name, ...metadata }
   });
   if (error) throw mapAuthError(error);
 
-  const result = await sendConfirmationEmail({ email, name, link: data.properties.action_link });
-  if (result.status !== "sent") console.error("Confirmation email not sent:", result.detail);
-  return { userId: data.user.id, confirmationSent: result.status === "sent", confirmationRequired: true };
+  // 2) a one-time link; verifying it confirms the email address
+  let sent = false;
+  const { data: link, error: linkErr } = await admin.auth.admin.generateLink({
+    type: "magiclink", email, options: { redirectTo: redirectTo() }
+  });
+  if (linkErr) {
+    console.error("Could not create confirmation link:", linkErr.message);
+  } else {
+    const result = await sendConfirmationEmail({ email, name, link: link.properties.action_link });
+    if (result.status !== "sent") console.error("Confirmation email not sent:", result.detail);
+    sent = result.status === "sent";
+  }
+  return { userId: created.user.id, confirmationSent: sent, confirmationRequired: true };
 }
 
 /**
