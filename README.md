@@ -1,5 +1,7 @@
 # SkillNest
 
+[![CI](https://github.com/PeswikaBavagni-30/SkillNest/actions/workflows/ci.yml/badge.svg?branch=skillnest-v2)](https://github.com/PeswikaBavagni-30/SkillNest/actions/workflows/ci.yml)
+
 **A marketplace where homemakers and local professionals (cooks, cleaners, tailors, beauticians, technicians) earn from their skills, and customers book them with trust.**
 
 **Live demo:** https://skillnest-topaz.vercel.app · Payments run in Razorpay **test mode**: no real money.
